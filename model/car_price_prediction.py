@@ -13,7 +13,7 @@ from sklearn.preprocessing import StandardScaler
 _gpus = tf.config.list_physical_devices('GPU')
 print(f"TensorFlow {tf.__version__} | Devices: {_gpus if _gpus else 'CPU only'}")
 
-data = pd.read_csv('pakwheels_pakistan_automobile_dataset.csv')
+data = pd.read_csv('../datasets/pakwheels_pakistan_automobile_dataset.csv')
 print("\nDataset Preview:")
 print(data[['title', 'model', 'mileage', 'engine_capacity', 'price', 'price_category']].head())
 

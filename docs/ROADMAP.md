@@ -80,19 +80,19 @@ Target: `y = log(price)`. Metrics (report all, on CV and golden set): **MdAPE**,
 
 **Exit:** champion `v1` beats baseline 0 by a clear margin on golden set, model card written, artifact loads and predicts in a fresh process via `carprice.predict`.
 
-## Phase 4 — Inference package & API contract  _(2–3 days)_
+## Phase 4 — Inference package & API contract  _(2–3 days)_ — ✅ DONE (code in `service/`, docs in `docs/api.md`)
 
-- [ ] `carprice.predict.predict(features) -> {low, mid, high, model_version}` — the *only* inference path.
-- [ ] New request schema (no price, no category fields):
+- [x] `carprice.predict.predict(features) -> {low, mid, high, model_version}` — the *only* inference path.
+- [x] New request schema (no price, no category fields):
   `make, model_name, variant?, model_year, mileage, fuel_type, transmission, engine_capacity, assembly, city, registered_city/unregistered, color?, client_id`
-- [ ] Unknown-category handling (graceful fallback + `warnings[]` in response).
-- [ ] Endpoints: `GET /health`, `GET /meta` (versions, allowed vocab for front-end dropdowns), `POST /predict`, `POST /feedback`, `GET /admin/stats` (auth).
-- [ ] Response: `predicted_price`, `range`, `currency="PKR"`, `model_version`, `request_id`.
-- [ ] Model loading from local file now; S3 pointer later (Phase 8). Load at startup, atomic swap holder.
-- [ ] Tests: schema validation, golden-input regression (known inputs → expected range), latency budget.
-- [ ] Dockerfile (slim, no TF if the winner doesn't need it), `/predict` p95 < 300 ms locally.
+- [x] Unknown-category handling (graceful fallback + `warnings[]` in response).
+- [x] Endpoints: `GET /health`, `GET /meta` (versions, allowed vocab for front-end dropdowns), `POST /predict`, `POST /feedback`, `GET /admin/stats` (auth).
+- [x] Response: `predicted_price`, `range`, `currency="PKR"`, `model_version`, `request_id`.
+- [x] Model loading from local file now (S3 pointer later, Phase 8). Loaded at startup; `ModelHolder` swaps atomically; `/admin/reload-model`.
+- [x] Tests: schema validation and API behaviour (`tests/test_api.py`), reference-car regression via `carprice.sanity`. Latency measured by hand (≈41 ms/request), not yet an automated budget test.
+- [x] Dockerfile (runtime + api deps only, no TF/sklearn/pyarrow). `/predict` ≈ 41 ms per request over HTTP locally. ⚠ Image not built here (no Docker installed) — build it once in CI or on a machine with Docker.
 
-**Exit:** `docker run` serves all endpoints; tests green; OpenAPI doc reviewed.
+**Exit:** all endpoints verified against the real model in a clean runtime-only environment; tests green; OpenAPI generated. `docker build` is verified by the new CI job on first push (not run locally).
 
 ## Phase 5 — Supabase schema  _(1–2 days)_
 
@@ -191,7 +191,7 @@ quarterly re-run model-family benchmark (Phase 3) — a new architecture may bea
 
 | If you're at… | Next action |
 |---------------|-------------|
-| Phases 1–3 done | **Phase 4: FastAPI app on top of `PricePredictor` (`/predict`, `/feedback`, `/health`, `/meta`)** |
+| Phases 1–4 done | **Phase 5: Supabase migrations + a `SupabaseStore` implementing `service/store.py::Store`** |
 | Clean data exists | Phase 3 baseline 0, then CatBoost |
 | Winner chosen | Phase 4 `carprice.predict` + API schema |
 | API local-green | Phase 5 Supabase migrations → Phase 6 deploy |

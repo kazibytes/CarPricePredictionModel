@@ -1,0 +1,80 @@
+# API reference (Phase 4)
+
+Service code: `service/` (FastAPI). Model: `carprice.predictor.PricePredictor`. Interactive docs at
+`/docs` (Swagger) and `/openapi.json` when the server is running.
+
+```bash
+uv run uvicorn service.main:app --reload          # local, reads .env-style variables from the shell
+```
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `MODEL_PATH` | `artifacts/models/v1.0.0/model.joblib` | Packaged model file. |
+| `STORE` | `memory` | `memory` or `jsonl` (writes `STORE_DIR/*.jsonl`). Supabase arrives in Phase 5. |
+| `ADMIN_TOKEN` | unset | Enables `/admin/*`; sent as the `X-Admin-Token` header. Unset → those routes return 404. |
+| `CORS_ORIGINS` | none | Comma-separated allowed browser origins (e.g. the Vercel URL). |
+| `PRICE_ROUNDING_PKR` | `5000` | Displayed prices are rounded to this step (low ↓, high ↑). |
+
+## `GET /health`
+`200 {"status":"ok","model_loaded":true,"model_version":"v1.0.0"}`; `503` with `model_not_loaded`
+when the model file could not be loaded. Use it for the platform health check and the keep-alive ping.
+
+## `GET /meta`
+Everything a client needs to build its form: `makes`, `models_by_make`, `fuel_types`,
+`transmissions`, `assemblies`, `cities`, `registered_in`, limits, `model_version`. Values are the
+categories the model has seen at least 15 times; other spellings are still accepted and priced with a
+warning (unknown make/model).
+
+## `POST /predict`
+```json
+{
+  "make": "Toyota", "model_name": "Corolla", "variant": "Altis Grande 1.8",
+  "model_year": 2018, "mileage": 65000, "engine_capacity": 1800,
+  "fuel_type": "Petrol", "transmission": "Automatic", "assembly": "Local",
+  "city": "Lahore", "registered_in": "Lahore", "color": "White", "client_id": "web-abc123"
+}
+```
+`variant`, `engine_capacity` (omit for EVs/unknown), `fuel_type` (default Petrol), `registered_in`
+(omit if unregistered), `color` and `client_id` are optional. Response:
+```json
+{
+  "request_id": "req_0bc87a6c2d1241af",
+  "predicted_price": 5280000, "price_low": 4830000, "price_high": 5710000,
+  "currency": "PKR", "price_basis": "asking_price",
+  "model_version": "v1.0.0", "warnings": []
+}
+```
+`price_low`/`price_high` are the 10th/90th percentiles (80% range). The prediction is logged in the
+background with the unrounded values; a logging failure never fails the request. `422` for invalid
+input, `503` while the model is not loaded.
+
+## `POST /feedback`
+```json
+{"request_id": "req_0bc87a6c2d1241af", "label_type": "sale_confirmed", "price_pkr": 6200000,
+ "notes": "sold in 2 weeks"}
+```
+`label_type` ∈ `sale_confirmed` (price it sold for), `user_estimate` (what you think it is worth),
+`listing_ask` (price you list it at). `201 {"feedback_id": "fb_…", "status": "pending"}`; `404` for an
+unknown `request_id`; `409` if that request already has feedback. The server stores the ratio to the
+prediction; the retraining pipeline (Phase 8) validates and quarantines rows before use.
+
+## Admin (`X-Admin-Token`)
+- `GET /admin/stats` → model version, prediction/feedback counts, feedback by label type.
+- `POST /admin/reload-model` → reloads `MODEL_PATH` and swaps it in atomically; on failure the old
+  model keeps serving (`500`).
+
+## Container
+```bash
+docker build -t carprice-api .
+docker run -p 8000:8000 -v "$PWD/artifacts/models/v1.0.0:/models:ro" carprice-api
+```
+The image installs only runtime + API dependencies (no scikit-learn, pyarrow, CatBoost or TensorFlow)
+and runs one worker (the model lives in memory). `$PORT` is honoured for Render. The model file is not
+baked in; Phase 6 adds download-from-S3 at startup. _The Dockerfile has not been built in the dev
+environment (no Docker installed); the dependency set was verified with an equivalent clean
+`uv sync --no-default-groups --group api` environment._
+
+## Not yet in place (later phases)
+Supabase persistence (Phase 5), rate limiting / bot protection (Phase 6/10), S3 model pointer polling
+(Phase 8). The legacy `api/` folder (PyCharm scratch files and the old classifier contract that asked
+users for the price) is superseded by `service/` and can be deleted.

@@ -21,7 +21,10 @@ def predictor() -> PricePredictor:
 
 
 def test_all_sanity_checks_pass(predictor):
-    reference = pd.read_parquet(TRAIN) if TRAIN.exists() else None
+    try:
+        reference = pd.read_parquet(TRAIN) if TRAIN.exists() else None
+    except ImportError:  # pyarrow lives in the `train` group
+        reference = None
     failed = [str(c) for c in run_all(predictor, reference) if not c.passed]
     assert not failed, "\n".join(failed)
 

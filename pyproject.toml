@@ -8,13 +8,16 @@ dependencies = [
     "lightgbm>=4.7.0",
     "numpy>=2.2.6",
     "pandas>=2.2.3",
-    "pyarrow>=18.0.0",
     "pydantic>=2.11.7",
-    "scikit-learn>=1.6.1",
 ]
 
 [dependency-groups]
+api = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+]
 dev = [
+    "httpx>=0.28.1",
     "pre-commit>=4.0.0",
     "pytest>=8.3.0",
     "ruff>=0.8.0",
@@ -23,6 +26,8 @@ tf = [
     "tensorflow>=2.21.0",
 ]
 train = [
+    "pyarrow>=18.0.0",
+    "scikit-learn>=1.6.1",
     "catboost>=1.2.10",
     "optuna>=5.0.0",
     "tabulate>=0.10.0",
@@ -37,15 +42,21 @@ packages = ["src/carprice"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src"]
+pythonpath = ["src", "."]
 
 [tool.ruff]
 line-length = 100
-src = ["src", "training", "tests"]
+src = ["src", "service", "training", "tests"]
 extend-exclude = ["model", "visualizations", "project_config", "api/main.py", "api/api_endpoints.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Header"]
+
 [tool.ruff.lint.per-file-ignores]
 "training/make_model_card.py" = ["E501"]  # prose template
+
+[tool.uv]
+default-groups = ["dev", "api"]

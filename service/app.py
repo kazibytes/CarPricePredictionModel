@@ -1,0 +1,260 @@
+"""FastAPI application factory."""
+
+from __future__ import annotations
+
+import logging
+import math
+import secrets
+import threading
+import uuid
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from typing import get_args
+
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from carprice.encoding import RARE
+from carprice.predictor import PricePredictor
+from carprice.schema import Assembly, CarInput, FuelType, Transmission
+from service.config import Settings
+from service.schemas import (
+    AdminStats,
+    FeedbackRequest,
+    FeedbackResponse,
+    HealthResponse,
+    MetaResponse,
+    PredictRequest,
+    PredictResponse,
+    ReloadResponse,
+)
+from service.store import DuplicateFeedback, Store, make_store
+
+log = logging.getLogger("carprice.api")
+API_VERSION = "0.1.0"
+
+
+class ModelHolder:
+    """Thread-safe reference to the serving model, swappable without restarting."""
+
+    def __init__(self, predictor: PricePredictor | None = None) -> None:
+        self._lock = threading.Lock()
+        self._predictor = predictor
+
+    def get(self) -> PricePredictor | None:
+        with self._lock:
+            return self._predictor
+
+    def swap(self, predictor: PricePredictor) -> PricePredictor | None:
+        with self._lock:
+            old, self._predictor = self._predictor, predictor
+            return old
+
+
+def round_band(low: float, mid: float, high: float, step: int) -> tuple[int, int, int]:
+    """Round to `step` PKR for display, widening the band so that low <= mid <= high holds."""
+    if step <= 1:
+        return math.floor(low), round(mid), math.ceil(high)
+    return (
+        int(math.floor(low / step) * step),
+        int(round(mid / step) * step),
+        int(math.ceil(high / step) * step),
+    )
+
+
+def build_meta(predictor: PricePredictor) -> MetaResponse:
+    vocab = predictor.encoder.vocab
+    makes = sorted((m for m in vocab["make"] if m != RARE), key=str.lower)
+    by_length = sorted(makes, key=len, reverse=True)
+    models: dict[str, set[str]] = {m: set() for m in makes}
+    for make_model in vocab["make_model"]:
+        if make_model == RARE:
+            continue
+        make = next((m for m in by_length if make_model.startswith(m + " ")), None)
+        if make:
+            models[make].add(make_model[len(make) + 1 :])
+    return MetaResponse(
+        model_version=predictor.version,
+        nominal_range_coverage=float(predictor.metadata.get("nominal_coverage", 0.8)),
+        makes=makes,
+        models_by_make={m: sorted(v, key=str.lower) for m, v in models.items() if v},
+        fuel_types=list(get_args(FuelType)),
+        transmissions=list(get_args(Transmission)),
+        assemblies=list(get_args(Assembly)),
+        cities=sorted((c for c in vocab["city"] if c != RARE), key=str.lower),
+        registered_in=sorted(
+            (r for r in vocab["registered_in"] if r not in (RARE, "(none)")), key=str.lower
+        ),
+        model_year_range=(1950, 2026),
+        mileage_max_km=999_998,
+        engine_capacity_range_cc=(500, 8_500),
+    )
+
+
+def create_app(
+    settings: Settings | None = None,
+    predictor: PricePredictor | None = None,
+    store: Store | None = None,
+) -> FastAPI:
+    settings = settings or Settings.from_env()
+    holder = ModelHolder(predictor)
+    store = store or make_store(settings.store, settings.store_dir)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        if holder.get() is None:
+            try:
+                holder.swap(PricePredictor.load(settings.model_path))
+                log.info("loaded model %s from %s", holder.get().version, settings.model_path)
+            except Exception:  # noqa: BLE001
+                log.exception("could not load model from %s", settings.model_path)
+        yield
+
+    app = FastAPI(
+        title="Car Price Estimator",
+        version=API_VERSION,
+        description=(
+            "Estimates the **asking price (PKR)** of a used car in Pakistan, with an 80% range, "
+            "from PakWheels listing data. Not an appraisal."
+        ),
+        lifespan=lifespan,
+    )
+    app.state.settings, app.state.holder, app.state.store = settings, holder, store
+
+    if settings.cors_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=list(settings.cors_origins),
+            allow_methods=["GET", "POST"],
+            allow_headers=["Content-Type"],
+            allow_credentials=False,
+        )
+
+    def require_model() -> PricePredictor:
+        model = holder.get()
+        if model is None:
+            raise HTTPException(status_code=503, detail="Model is not loaded yet.")
+        return model
+
+    def require_admin(x_admin_token: str | None = Header(default=None)) -> None:
+        if settings.admin_token is None:
+            raise HTTPException(status_code=404, detail="Not found")
+        if x_admin_token is None or not secrets.compare_digest(
+            x_admin_token.encode(), settings.admin_token.encode()
+        ):
+            raise HTTPException(status_code=401, detail="Invalid admin token")
+
+    def save_prediction(record: dict) -> None:
+        try:
+            store.log_prediction(record)
+        except Exception:  # noqa: BLE001 - logging must never break serving
+            log.exception("failed to log prediction %s", record.get("request_id"))
+
+    @app.get("/health", response_model=HealthResponse, tags=["ops"])
+    def health():
+        model = holder.get()
+        body = HealthResponse(
+            status="ok" if model else "model_not_loaded",
+            model_loaded=model is not None,
+            model_version=model.version if model else None,
+        )
+        return JSONResponse(body.model_dump(), status_code=200 if model else 503)
+
+    @app.get("/meta", response_model=MetaResponse, tags=["public"])
+    def meta(model: PricePredictor = Depends(require_model)):
+        return build_meta(model)
+
+    @app.post("/predict", response_model=PredictResponse, tags=["public"])
+    def predict(
+        body: PredictRequest,
+        background: BackgroundTasks,
+        model: PricePredictor = Depends(require_model),
+    ):
+        car = CarInput(**body.model_dump(exclude={"client_id"}))
+        try:
+            result = model.predict_one(car)
+        except Exception:
+            log.exception("prediction failed")
+            raise HTTPException(status_code=500, detail="Prediction failed.") from None
+
+        low, mid, high = round_band(
+            result["price_low"],
+            result["predicted_price"],
+            result["price_high"],
+            settings.price_rounding_pkr,
+        )
+        request_id = "req_" + uuid.uuid4().hex[:16]
+        background.add_task(
+            save_prediction,
+            {
+                "request_id": request_id,
+                "client_id": body.client_id,
+                "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
+                "model_version": result["model_version"],
+                "features": car.model_dump(),
+                "predicted_price": result["predicted_price"],
+                "price_low": result["price_low"],
+                "price_high": result["price_high"],
+            },
+        )
+        return PredictResponse(
+            request_id=request_id,
+            predicted_price=mid,
+            price_low=low,
+            price_high=high,
+            model_version=result["model_version"],
+            warnings=result["warnings"],
+        )
+
+    @app.post("/feedback", response_model=FeedbackResponse, status_code=201, tags=["public"])
+    def feedback(body: FeedbackRequest):
+        prediction = store.get_prediction(body.request_id)
+        if prediction is None:
+            raise HTTPException(status_code=404, detail="Unknown request_id.")
+        feedback_id = "fb_" + uuid.uuid4().hex[:16]
+        record = {
+            "feedback_id": feedback_id,
+            "request_id": body.request_id,
+            "client_id": body.client_id,
+            "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "label_type": body.label_type,
+            "price_pkr": body.price_pkr,
+            "notes": body.notes,
+            "model_version": prediction["model_version"],
+            "predicted_price": prediction["predicted_price"],
+            "ratio_to_prediction": body.price_pkr / prediction["predicted_price"],
+            "status": "pending",
+        }
+        try:
+            store.add_feedback(record)
+        except DuplicateFeedback:
+            raise HTTPException(
+                status_code=409, detail="Feedback was already submitted for this request."
+            ) from None
+        return FeedbackResponse(feedback_id=feedback_id)
+
+    @app.get("/admin/stats", response_model=AdminStats, tags=["admin"])
+    def admin_stats(_: None = Depends(require_admin)):
+        model = holder.get()
+        return AdminStats(
+            model_version=model.version if model else None,
+            model_loaded=model is not None,
+            **store.stats(),
+        )
+
+    @app.post("/admin/reload-model", response_model=ReloadResponse, tags=["admin"])
+    def admin_reload(_: None = Depends(require_admin)):
+        try:
+            new = PricePredictor.load(settings.model_path)
+        except Exception:
+            log.exception("reload failed; keeping current model")
+            raise HTTPException(
+                status_code=500, detail="Reload failed; the current model is still serving."
+            ) from None
+        old = holder.swap(new)
+        return ReloadResponse(
+            previous_version=old.version if old else None, current_version=new.version
+        )
+
+    return app

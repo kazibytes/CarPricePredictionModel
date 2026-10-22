@@ -111,7 +111,9 @@ export default function App({ api: injected }: { api?: Api }) {
         <p>
           <strong>Privacy.</strong> We save the car details you enter and any price you send us, together
           with a random id stored in your browser. We do not ask for your name or contact details and use no
-          tracking or advertising cookies.
+          tracking or advertising cookies. Records of estimates are deleted after about six months unless
+          you sent feedback on them; the random id is removed after four months and free-text notes after
+          three.
         </p>
       </footer>
     </>

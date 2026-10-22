@@ -38,7 +38,14 @@ mobile-first (checked at 375 px: no horizontal scroll).
 
 ## Privacy
 The page stores one random id (`web-<16 hex>`) in `localStorage` and sends it with requests for abuse
-checks. There are no cookies, trackers or third-party requests. The footer tells users what is saved.
+checks. There are no cookies, trackers or third-party requests. The footer tells users what is saved and for how long
+(`docs/privacy.md`).
+
+## Content-Security-Policy
+`web/csp.ts` builds the policy and a Vite plugin (`vite.config.ts`, build only) writes it into `index.html` as a meta tag, with
+`connect-src` limited to the origin of `VITE_API_URL`. Scripts are limited to the app's own files. Build with the real API URL set
+(`VITE_API_URL=https://… npm run build`) or the page cannot call the API. Meta-tag CSP cannot set `frame-ancestors`; the API's headers cover its own
+responses, and Vercel can add the header for the page if you want clickjacking protection there (`vercel.json` headers).
 
 ## Contract with the API
 `/contract/*.json` holds example requests/responses, including a **real 422 body** recorded from the API.

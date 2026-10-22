@@ -1,0 +1,64 @@
+// Mirrors service/schemas.py. The shared fixtures in /contract are validated against the Python
+// models in tests/test_contract.py and used as mock responses by the tests here.
+
+export type FuelType = "Petrol" | "Diesel" | "Hybrid" | "Unknown";
+export type Transmission = "Automatic" | "Manual";
+export type Assembly = "Local" | "Imported";
+export type LabelType = "sale_confirmed" | "user_estimate" | "listing_ask";
+
+export interface Meta {
+  model_version: string;
+  currency: "PKR";
+  price_basis: "asking_price";
+  nominal_range_coverage: number;
+  makes: string[];
+  models_by_make: Record<string, string[]>;
+  fuel_types: FuelType[];
+  transmissions: Transmission[];
+  assemblies: Assembly[];
+  cities: string[];
+  registered_in: string[];
+  model_year_range: [number, number];
+  mileage_max_km: number;
+  engine_capacity_range_cc: [number, number];
+}
+
+export interface PredictRequest {
+  make: string;
+  model_name: string;
+  variant?: string;
+  model_year: number;
+  mileage: number;
+  engine_capacity?: number;
+  fuel_type: FuelType;
+  transmission: Transmission;
+  assembly: Assembly;
+  city: string;
+  registered_in?: string;
+  color?: string;
+  client_id?: string;
+}
+
+export interface PredictResponse {
+  request_id: string;
+  predicted_price: number;
+  price_low: number;
+  price_high: number;
+  currency: "PKR";
+  price_basis: "asking_price";
+  model_version: string;
+  warnings: string[];
+}
+
+export interface FeedbackRequest {
+  request_id: string;
+  label_type: LabelType;
+  price_pkr: number;
+  notes?: string;
+  client_id?: string;
+}
+
+export interface FeedbackResponse {
+  feedback_id: string;
+  status: "pending";
+}

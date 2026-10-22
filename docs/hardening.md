@@ -3,7 +3,8 @@
 The API is public: anyone can call `/predict`, `/feedback` and `/meta`. The free Render instance is one small
 worker, so the first threat is not a clever attacker but a script that eats the CPU, a flood of junk rows in
 the database, or someone guessing the admin token. This part adds the limits and checks below. The rest of
-Phase 10 (privacy and retention, backups, load testing, a runbook, a security review) is still open — see the end.
+Phase 10 is in `docs/RUNBOOK.md` (operations, backups, load test), `docs/privacy.md` (retention) and
+`docs/security.md` (review); the admin token must now be at least 24 characters or the service refuses to start.
 
 ## What is enforced
 | Protection | Rule (defaults) | Refusal |
@@ -73,9 +74,9 @@ rotate through it. Addresses are used in memory only; logs carry a salted short 
 - Admin endpoints are protected by a long random token over TLS plus the limit above; there is no second factor or IP allow-list.
 
 ## Still open in Phase 10
-Privacy review and retention policy for `raw_requests`; Supabase and S3 backup/restore check; load test of
-`/predict` on the real Render instance; an operations runbook (`docs/RUNBOOK.md`); a security review pass
-(secrets, dependency audit, a Content-Security-Policy for the web app once the domains are final).
+Written, but needing your accounts (see `docs/security.md`, "Only you can do these"): the Supabase backup check and a
+restore rehearsal, the load test on the real Render instance, `/admin/whoami`, applying the retention migration, and the
+GitHub security settings. The CSP is built in; it takes its API origin from `VITE_API_URL` at build time.
 
 ## Verification status
 - ✅ 53 tests for the limiter (refill, burst, multiple rules, atomic refusal, bounded memory, thread safety),

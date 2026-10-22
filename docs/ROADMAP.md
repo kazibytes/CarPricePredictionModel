@@ -131,7 +131,7 @@ Use SQL migrations in `supabase/migrations/` (not click-ops).
 - [x] 75 front-end tests + backend contract tests on shared fixtures (`/contract`, including a recorded real 422). Verified in a real browser against the real model.
 - [x] CI job (`web`: typecheck, tests, build); `web/vercel.json`; `VITE_API_URL`.
 - [ ] 🔑 Deploy to Vercel and set `CORS_ORIGINS` on Render; then test the deployed pair on a phone.
-- [ ] Not done: Urdu, Content-Security-Policy (needs final domains), real-device / Safari / screen-reader testing, rate limiting (Phase 10).
+- [ ] Not done: Urdu, Content-Security-Policy (added in Phase 10, built from `VITE_API_URL`), real-device / Safari / screen-reader testing, rate limiting (Phase 10).
 
 **Exit:** a stranger can get a prediction and submit feedback on mobile and desktop — verified locally; deployed verification pending.
 
@@ -164,7 +164,7 @@ Design change vs the original sketch: **new listings** (same label meaning) are 
 
 **Exit:** a drift alert can be triggered on purpose in a test and reaches you — verified with simulated traffic and a fake GitHub API; real delivery pending.
 
-## Phase 10 — Hardening  _(ongoing, first pass 3–4 days)_ — 🟡 PART 1 DONE: abuse protection (`docs/hardening.md`)
+## Phase 10 — Hardening  _(ongoing, first pass 3–4 days)_ — ✅ BUILT & TESTED (`docs/hardening.md`, `RUNBOOK.md`, `privacy.md`, `security.md`); 🔑 account-side steps pending
 
 - [x] **Rate limiting** per client address (token buckets, before the body is parsed) on `/predict`, `/feedback`, `/meta`, `/admin/*`; a second key on `client_id`; a whole-instance ceiling; `429` + `Retry-After`, readable by the web app; `/health` and CORS preflights exempt.
 - [x] **Address resolution behind a proxy** that cannot be spoofed (`TRUSTED_PROXY_HOPS`, rightmost trusted entry, IPv6 /64 grouping) and `GET /admin/whoami` to verify it after deploying.
@@ -172,8 +172,12 @@ Design change vs the original sketch: **new listings** (same label meaning) are 
 - [x] Feedback integrity: must match the estimating client's id, not older than 90 days, one per estimate; admin token cannot be brute-forced.
 - [x] Verified over real HTTP against the real model; mutation-checked tests; friendly messages in the web app.
 - [ ] 🔑 After deploying: check `/admin/whoami` (Render's real proxy chain was not verifiable here).
-- [ ] Privacy review and retention policy for `raw_requests` (e.g. 12 months, keep rows that have feedback); privacy note on the site is in place.
-- [ ] Backups: confirm Supabase backups and S3 versioning; test one restore.
+- [x] Privacy and retention policy (`docs/privacy.md`): `purge_old_data()` migration, CLI, monthly workflow; privacy note on the site.
+- [x] Runbook (`docs/RUNBOOK.md`): routine, deploy, rollback, rotation, incidents, backups, load test.
+- [x] Security review (`docs/security.md`): dependency audit and secret scan (also in CI), SHA-pinned actions, Dependabot, CSP, admin-token length rule.
+- [x] Load-test script (`scripts/load_test.py`), validated locally.
+- [ ] 🔑 Backups: confirm what Supabase provides, take a dump, rehearse one restore (runbook).
+- [ ] 🔑 Real load test on Render; apply the retention migration; GitHub security settings (`docs/security.md`).
 - [ ] Load test `/predict` on the real Render instance (memory ~200 MB measured locally; latency p95 target < 300 ms).
 - [ ] `docs/RUNBOOK.md`: deploy, roll back, rotate keys, retrain by hand, restore.
 - [ ] Security review pass: secrets, `pip`/`npm` dependency audit, Content-Security-Policy once the domains are final, GitHub Actions pinned to commit SHAs.
@@ -202,7 +206,7 @@ quarterly re-run model-family benchmark (Phase 3) — a new architecture may bea
 
 | If you're at… | Next action |
 |---------------|-------------|
-| Phases 1–9 built, Phase 10 part 1 done | **Finish the account-side setup (`docs/deploy.md`, `docs/retraining.md`, `docs/monitoring.md`); then the rest of Phase 10: runbook, backups restore test, load test, privacy/retention, security review** |
+| Phases 1–10 built | **Finish the account-side setup (`docs/deploy.md`, `docs/retraining.md`, `docs/monitoring.md`, then the 🔑 list in `docs/security.md`)** |
 | Clean data exists | Phase 3 baseline 0, then CatBoost |
 | Winner chosen | Phase 4 `carprice.predict` + API schema |
 | API local-green | Phase 5 Supabase migrations → Phase 6 deploy |

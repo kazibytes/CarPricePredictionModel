@@ -120,7 +120,11 @@ role passwords, copy the **transaction pooler** URL for `carprice_api`).
    | `DATABASE_URL` | the `carprice_api` pooler URL from step 6 |
    | `CORS_ORIGINS` | `http://localhost:5173` for now; replace with the Vercel origin in step 10 |
 
-   `ADMIN_TOKEN` is generated for you — copy it from the service's *Environment* tab for admin calls.
+   `ADMIN_TOKEN` is generated for you — copy it from the service's *Environment* tab for admin calls. If you replace it,
+   use 24+ random characters: the service refuses to start with a shorter one.
+
+   Operations (rollback, rotation, backups, the load test) are in `docs/RUNBOOK.md`. The monthly *Data retention*
+   workflow needs the same `TRAINER_DATABASE_URL` secret as the other pipeline jobs (`docs/privacy.md`).
 4. First deploy takes several minutes (Docker build). In the logs look for `downloaded model v1.0.0` and
    `loaded model v1.0.0`. If `/health` stays 503 the deploy is marked failed — read the log line above it.
 

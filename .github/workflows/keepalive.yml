@@ -1,0 +1,18 @@
+name: Keep API warm
+
+# Render's free web services sleep after ~15 minutes of inactivity. Ping /health every 10 minutes.
+# Set the repository variable API_URL (Settings -> Secrets and variables -> Actions -> Variables)
+# to e.g. https://carprice-api.onrender.com ; until it is set this workflow does nothing.
+# GitHub pauses scheduled workflows in repositories with no activity for 60 days.
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    if: vars.API_URL != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: GET /health
+        run: curl --fail --silent --show-error --retry 3 --retry-delay 20 --max-time 90 "${{ vars.API_URL }}/health"

@@ -1,0 +1,120 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  Private S3 bucket for model artifacts plus two least-privilege IAM users: one the API uses to
+  read the model (read-only, models/ only) and one used to publish models (no delete). Access keys
+  are NOT created here, so no secret ends up in CloudFormation; create them by hand (docs/deploy.md).
+
+Parameters:
+  BucketName:
+    Type: String
+    Description: Globally unique, lowercase, e.g. carprice-models-<your-initials>-<random>.
+    AllowedPattern: "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+
+Resources:
+  ModelBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Ref BucketName
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-old-object-versions
+            Status: Enabled
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 90
+          - Id: abort-stale-uploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+
+  ModelBucketTlsOnly:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref ModelBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt ModelBucket.Arn
+              - !Sub "${ModelBucket.Arn}/*"
+            Condition:
+              Bool:
+                "aws:SecureTransport": "false"
+
+  ApiReadPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Read model artifacts (what the API needs at startup and on reload).
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: ReadModels
+            Effect: Allow
+            Action: "s3:GetObject"
+            Resource: !Sub "${ModelBucket.Arn}/models/*"
+
+  PublisherPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Upload model/dataset artifacts and move the pointer. Cannot delete anything.
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: WriteArtifacts
+            Effect: Allow
+            Action:
+              - "s3:PutObject"
+              - "s3:GetObject"
+            Resource:
+              - !Sub "${ModelBucket.Arn}/models/*"
+              - !Sub "${ModelBucket.Arn}/datasets/*"
+          - Sid: ListForImmutabilityCheck
+            Effect: Allow
+            Action: "s3:ListBucket"
+            Resource: !GetAtt ModelBucket.Arn
+            Condition:
+              StringLike:
+                "s3:prefix":
+                  - "models/*"
+                  - "datasets/*"
+
+  ApiUser:
+    Type: AWS::IAM::User
+    Properties:
+      UserName: carprice-api-reader
+      ManagedPolicyArns:
+        - !Ref ApiReadPolicy
+
+  PublisherUser:
+    Type: AWS::IAM::User
+    Properties:
+      UserName: carprice-publisher
+      ManagedPolicyArns:
+        - !Ref PublisherPolicy
+
+Outputs:
+  BucketName:
+    Value: !Ref ModelBucket
+  ApiUserName:
+    Value: !Ref ApiUser
+  PublisherUserName:
+    Value: !Ref PublisherUser

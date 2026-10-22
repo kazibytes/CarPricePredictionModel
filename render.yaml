@@ -1,0 +1,36 @@
+# Render Blueprint: New + -> Blueprint -> pick this repo. Secrets (sync: false) are asked for in the
+# dashboard and never live in git. Step-by-step: docs/deploy.md.
+#
+# Free web services sleep after ~15 minutes without traffic (a cold start takes about a minute: it
+# includes the S3 model download); .github/workflows/keepalive.yml pings /health to keep it warm.
+services:
+  - type: web
+    name: carprice-api
+    runtime: docker
+    plan: free
+    region: singapore # closest Render region to Pakistan; put Supabase in ap-southeast-1 as well
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      # model: downloaded from S3 at startup (read-only IAM user)
+      - key: MODEL_S3_BUCKET
+        sync: false
+      - key: AWS_REGION
+        sync: false
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      # storage: Supabase transaction pooler, carprice_api role (docs/database.md)
+      - key: STORE
+        value: supabase
+      - key: DATABASE_URL
+        sync: false
+      # access control
+      - key: ADMIN_TOKEN
+        generateValue: true
+      - key: CORS_ORIGINS
+        sync: false # e.g. https://your-app.vercel.app
+      - key: PRICE_ROUNDING_PKR
+        value: "5000"

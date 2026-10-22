@@ -109,16 +109,18 @@ Use SQL migrations in `supabase/migrations/` (not click-ops).
 
 **Exit:** migrations apply on a clean PostgreSQL with Supabase's roles; `/predict` + `/feedback` write rows end-to-end (tests). Remaining manual step: create the Supabase project, run the migrations, set the two role passwords, set `STORE=supabase` + `DATABASE_URL` (`docs/database.md`).
 
-## Phase 6 — Infrastructure & first deploy  _(2–3 days)_
+## Phase 6 — Infrastructure & first deploy  _(2–3 days)_ — 🟡 CODE & CONFIG DONE; the account steps are yours (`docs/deploy.md`)
 
-- [ ] AWS: **budget alarm first** ($20/$50/$100 thresholds), IAM user/role with least privilege to one S3 bucket, bucket versioning on, block public access.
-- [ ] S3 layout: `datasets/<hash>.parquet`, `models/vN/{artifact, model_card.md, metrics.json}`, `models/latest.json` (pointer).
-- [ ] Render: deploy Docker service, env vars (Supabase, AWS read-only creds, `ADMIN_TOKEN`), health check path `/health`.
-- [ ] Keep-alive ping (GitHub Actions cron or cron-job.org) every ~10 min; accept first-hit cold start.
-- [ ] CORS locked to the Vercel domain; basic rate limiting per IP/`client_id`.
-- [ ] CI/CD: push to `master` → tests → Render deploy hook.
+- [x] Budget alarm as code (`infra/aws/budget.yaml`: gross-spend budget, alerts at 20/50/100% actual + 100% forecast) — **deploy it first**. 🔑 not yet deployed.
+- [x] Storage as code (`infra/aws/storage.yaml`): private, encrypted, versioned, HTTPS-only bucket; read-only `carprice-api-reader` and no-delete `carprice-publisher` IAM users; keys created by hand. 🔑 not yet deployed. `cfn-lint` clean.
+- [x] S3 layout + pointer: `models/latest.json` → `models/<version>/model.json.gz` (+ metrics, card, sha). `training/publish_model.py` uploads (immutable versions, pointer written last, `--promote`, `--pointer-only` rollback).
+- [x] **Download-at-startup** (`service/model_source.py`): pointer validated, sha256-verified, cached by version, atomic file replace, retried on network errors; `/admin/reload-model` re-reads the pointer. Model file format changed to **gzip JSON — no pickle** (a file fetched over the network must not be unpickled); predictions identical to before on all 4,448 golden rows.
+- [x] Render blueprint (`render.yaml`, Docker, free, Singapore, `/health`), keep-alive workflow (`keepalive.yml`, needs repo variable `API_URL`), `scripts/smoke_test.py`.
+- [ ] 🔑 Run the checklist: budget → bucket → keys → publish → Supabase → Render → smoke test → `API_URL`.
+- [ ] CORS to the Vercel domain (Phase 7); **rate limiting per IP / `client_id` still open** (public endpoints) → do before sharing the URL widely.
+- [ ] CI/CD: Render auto-deploys the linked branch on push; wire "deploy only after CI passes" when the repo is on GitHub.
 
-**Exit:** public `POST /predict` works from curl, rows land in Supabase, model loaded from S3 pointer.
+**Exit:** public `POST /predict` works from curl, rows land in Supabase, model loaded from the S3 pointer — verified locally with a fake S3 server; real-account verification pending.
 
 ## Phase 7 — Web front-end  _(1 week)_
 
@@ -192,7 +194,7 @@ quarterly re-run model-family benchmark (Phase 3) — a new architecture may bea
 
 | If you're at… | Next action |
 |---------------|-------------|
-| Phases 1–5 done | **Phase 6: AWS budget alarm + S3 bucket + Render deploy; then model download from S3 at startup** |
+| Phases 1–5 done, Phase 6 code done | **Work through `docs/deploy.md` (budget alarm first), then Phase 7: web front-end** |
 | Clean data exists | Phase 3 baseline 0, then CatBoost |
 | Winner chosen | Phase 4 `carprice.predict` + API schema |
 | API local-green | Phase 5 Supabase migrations → Phase 6 deploy |

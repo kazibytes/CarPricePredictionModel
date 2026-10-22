@@ -9,7 +9,10 @@ uv run uvicorn service.main:app --reload          # local, reads .env-style vari
 
 | Variable | Default | Meaning |
 |----------|---------|---------|
-| `MODEL_PATH` | `artifacts/models/v1.0.0/model.joblib` | Packaged model file. |
+| `MODEL_PATH` | `artifacts/models/v1.0.0/model.json.gz` | Packaged model file (used when `MODEL_S3_BUCKET` is unset). |
+| `MODEL_S3_BUCKET` | unset | Download the model at startup from `s3://<bucket>/<prefix>latest.json` → `…/<version>/model.json.gz` (checksum-verified, cached in `MODEL_CACHE_DIR`). AWS credentials via the standard `AWS_*` variables. |
+| `MODEL_S3_PREFIX` | `models/` | Key prefix inside the bucket. |
+| `AWS_REGION` | unset | Region of the bucket. |
 | `STORE` | `memory` | `memory`, `jsonl` (writes `STORE_DIR/*.jsonl`) or `supabase` (needs `DATABASE_URL`; see `docs/database.md`). |
 | `DATABASE_URL` | unset | Postgres connection string of the `carprice_api` role (Supabase pooler, port 6543). |
 | `ADMIN_TOKEN` | unset | Enables `/admin/*`; sent as the `X-Admin-Token` header. Unset → those routes return 404. |
@@ -61,7 +64,7 @@ prediction; the retraining pipeline (Phase 8) validates and quarantines rows bef
 
 ## Admin (`X-Admin-Token`)
 - `GET /admin/stats` → model version, prediction/feedback counts, feedback by label type.
-- `POST /admin/reload-model` → reloads `MODEL_PATH` and swaps it in atomically; on failure the old
+- `POST /admin/reload-model` → reloads the model (re-reading the S3 pointer when `MODEL_S3_BUCKET` is set) and swaps it in atomically; on failure the old
   model keeps serving (`500`).
 
 ## Container
@@ -71,7 +74,7 @@ docker run -p 8000:8000 -v "$PWD/artifacts/models/v1.0.0:/models:ro" carprice-ap
 ```
 The image installs only runtime + API dependencies (no scikit-learn, pyarrow, CatBoost or TensorFlow)
 and runs one worker (the model lives in memory). `$PORT` is honoured for Render. The model file is not
-baked in; Phase 6 adds download-from-S3 at startup. _The Dockerfile has not been built in the dev
+baked in: set `MODEL_S3_BUCKET` (+ AWS read-only keys) to download it at startup, or mount a file at `MODEL_PATH`. Deployment steps: `docs/deploy.md`. _The Dockerfile has not been built in the dev
 environment (no Docker installed); the dependency set was verified with an equivalent clean
 `uv sync --no-default-groups --group api` environment._
 

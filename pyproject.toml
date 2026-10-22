@@ -69,6 +69,8 @@ extend-immutable-calls = ["fastapi.Depends", "fastapi.Header"]
 "training/run_retrain.py" = ["E501"]  # CLI help text
 "training/monitor/*.py" = ["E501"]  # report templates
 "training/run_monitor.py" = ["E501"]  # CLI help text
+"training/run_retention.py" = ["E501"]  # CLI help text
+"scripts/load_test.py" = ["E501"]  # CLI help text
 
 [tool.uv]
 default-groups = ["dev", "api"]

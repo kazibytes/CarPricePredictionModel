@@ -77,6 +77,9 @@ class AdminStats(BaseModel):
     predictions: int
     feedback: int
     feedback_by_label_type: dict[str, int]
+    rate_limited: dict[str, int] = Field(
+        default_factory=dict, description="Requests refused since start-up, by scope"
+    )
 
 
 class ReloadResponse(BaseModel):

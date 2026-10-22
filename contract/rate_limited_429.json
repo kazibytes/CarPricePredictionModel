@@ -1,0 +1,9 @@
+{
+  "status": 429,
+  "headers": {
+    "retry-after": "60"
+  },
+  "body": {
+    "detail": "Too many requests. Please wait 60 seconds and try again."
+  }
+}

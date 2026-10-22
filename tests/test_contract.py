@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from service.app import create_app
-from service.config import Settings
+from service.config import RateLimits, Settings
 from service.schemas import (
     FeedbackRequest,
     FeedbackResponse,
@@ -77,3 +77,25 @@ def test_validation_errors_keep_the_shape_the_ui_parses(client):
     live = [(d["type"], d["loc"], d["msg"]) for d in response.json()["detail"]]
     saved = [(d["type"], d["loc"], d["msg"]) for d in recorded["body"]["detail"]]
     assert live == saved
+
+
+def test_rate_limit_responses_keep_the_shape_the_web_app_parses(predictor):
+    import re
+
+    from service.ratelimit import RateLimiter
+
+    recorded = fixture("rate_limited_429.json")
+    limits = RateLimits(predict_per_minute=1)
+    app = create_app(
+        Settings(rate_limits=limits), predictor, MemoryStore(), limiter=RateLimiter(limits.rules())
+    )
+    request = fixture("predict_request.json")
+    with TestClient(app) as client:
+        client.post("/predict", json=request)
+        live = client.post("/predict", json=request)
+    assert live.status_code == recorded["status"] == 429
+    assert set(live.json()) == set(recorded["body"]) == {"detail"}
+    assert re.fullmatch(
+        r"Too many requests\. Please wait \d+ seconds and try again\.", live.json()["detail"]
+    )
+    assert live.headers["retry-after"].isdigit() and recorded["headers"]["retry-after"].isdigit()

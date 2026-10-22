@@ -12,7 +12,7 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import get_args
 
-from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -21,6 +21,8 @@ from carprice.predictor import PricePredictor
 from carprice.schema import Assembly, CarInput, FuelType, Transmission
 from service.config import Settings
 from service.model_source import ModelProvider, S3ModelProvider, load_with_retry, make_provider
+from service.netutil import anonymise, client_key
+from service.ratelimit import Decision, RateLimiter
 from service.schemas import (
     AdminStats,
     FeedbackRequest,
@@ -31,6 +33,7 @@ from service.schemas import (
     PredictResponse,
     ReloadResponse,
 )
+from service.security import BodySizeLimitMiddleware, SecurityHeadersMiddleware
 from service.store import DuplicateFeedback, Store, make_store
 from service.watcher import PointerWatcher
 
@@ -96,11 +99,25 @@ def build_meta(predictor: PricePredictor) -> MetaResponse:
     )
 
 
+def _age_days(created_at: str | None) -> float:
+    """Age of a stored prediction in days; unknown or unparsable counts as brand new."""
+    try:
+        created = datetime.fromisoformat(created_at) if created_at else None
+    except ValueError:
+        created = None
+    if created is None:
+        return 0.0
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=UTC)
+    return (datetime.now(UTC) - created).total_seconds() / 86400
+
+
 def create_app(
     settings: Settings | None = None,
     predictor: PricePredictor | None = None,
     store: Store | None = None,
     provider: ModelProvider | None = None,
+    limiter: RateLimiter | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
     holder = ModelHolder(predictor)
@@ -141,14 +158,67 @@ def create_app(
     )
     app.state.settings, app.state.holder, app.state.store = settings, holder, store
 
+    limits = settings.rate_limits
+    limiter = limiter or RateLimiter(
+        limits.rules(), max_keys=limits.max_keys, enabled=limits.enabled
+    )
+    app.state.limiter = limiter
+
+    def too_many(decision: Decision) -> tuple[dict, dict]:
+        wait = decision.retry_after_seconds
+        return (
+            {"detail": f"Too many requests. Please wait {wait} seconds and try again."},
+            {"Retry-After": str(wait)},
+        )
+
+    def enforce(pairs: list[tuple[str, str]], label: str = "") -> None:
+        decision = limiter.check(pairs, label)
+        if not decision.allowed:
+            body, headers = too_many(decision)
+            raise HTTPException(status_code=429, detail=body["detail"], headers=headers)
+
+    def limited_scope(method: str, path: str) -> str | None:
+        """Rate-limit scope of a request (health checks and CORS preflights are not limited)."""
+        if method == "POST" and path == "/predict":
+            return "predict"
+        if method == "POST" and path == "/feedback":
+            return "feedback"
+        if method == "GET" and path == "/meta":
+            return "meta"
+        if path.startswith("/admin"):
+            return "admin"
+        return None
+
+    # Middleware order: added first = innermost. The limiter runs before the body is read or parsed,
+    # CORS wraps it so a browser can read the 429, and security headers wrap everything.
+    app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_body_bytes)
+
+    @app.middleware("http")
+    async def rate_limit(request: Request, call_next):
+        scope = limited_scope(request.method, request.url.path)
+        if scope is None:
+            return await call_next(request)
+        key = client_key(
+            dict(request.headers),
+            request.client.host if request.client else None,
+            settings.trusted_proxy_hops,
+        )
+        decision = limiter.check([("global", "*"), (scope, key)], anonymise(key))
+        if not decision.allowed:
+            body, headers = too_many(decision)
+            return JSONResponse(body, status_code=429, headers=headers)
+        return await call_next(request)
+
     if settings.cors_origins:
         app.add_middleware(
             CORSMiddleware,
             allow_origins=list(settings.cors_origins),
             allow_methods=["GET", "POST"],
             allow_headers=["Content-Type"],
+            expose_headers=["Retry-After"],
             allow_credentials=False,
         )
+    app.add_middleware(SecurityHeadersMiddleware)
 
     def require_model() -> PricePredictor:
         model = holder.get()
@@ -190,6 +260,8 @@ def create_app(
         background: BackgroundTasks,
         model: PricePredictor = Depends(require_model),
     ):
+        if body.client_id:
+            enforce([("predict_client", f"cid:{body.client_id}")], anonymise(body.client_id))
         car = CarInput(**body.model_dump(exclude={"client_id"}))
         try:
             started = time.perf_counter()
@@ -231,6 +303,8 @@ def create_app(
 
     @app.post("/feedback", response_model=FeedbackResponse, status_code=201, tags=["public"])
     def feedback(body: FeedbackRequest):
+        if body.client_id:
+            enforce([("feedback_client", f"cid:{body.client_id}")], anonymise(body.client_id))
         try:
             prediction = store.get_prediction(body.request_id)
         except Exception:
@@ -238,6 +312,16 @@ def create_app(
             raise HTTPException(status_code=503, detail=UNAVAILABLE) from None
         if prediction is None:
             raise HTTPException(status_code=404, detail="Unknown request_id.")
+        owner = prediction.get("client_id")
+        if owner and body.client_id and owner != body.client_id:
+            # whoever obtained a request id is not necessarily the person who made the estimate
+            raise HTTPException(
+                status_code=403, detail="This estimate was made by a different client."
+            )
+        if _age_days(prediction.get("created_at")) > settings.feedback_max_age_days:
+            raise HTTPException(
+                status_code=410, detail="This estimate is too old to attach feedback to."
+            )
         feedback_id = "fb_" + uuid.uuid4().hex[:16]
         record = {
             "feedback_id": feedback_id,
@@ -274,8 +358,21 @@ def create_app(
         return AdminStats(
             model_version=model.version if model else None,
             model_loaded=model is not None,
+            rate_limited=dict(limiter.denied),
             **counts,
         )
+
+    @app.get("/admin/whoami", tags=["admin"])
+    def admin_whoami(request: Request, _: None = Depends(require_admin)):
+        """How the service sees the caller; verifies TRUSTED_PROXY_HOPS after a deploy."""
+        headers = dict(request.headers)
+        peer = request.client.host if request.client else None
+        return {
+            "client_key": client_key(headers, peer, settings.trusted_proxy_hops),
+            "peer": peer,
+            "x_forwarded_for": headers.get("x-forwarded-for"),
+            "trusted_proxy_hops": settings.trusted_proxy_hops,
+        }
 
     @app.post("/admin/reload-model", response_model=ReloadResponse, tags=["admin"])
     def admin_reload(_: None = Depends(require_admin)):

@@ -19,6 +19,7 @@ from carprice.encoding import RARE
 from carprice.predictor import PricePredictor
 from carprice.schema import Assembly, CarInput, FuelType, Transmission
 from service.config import Settings
+from service.model_source import ModelProvider, load_with_retry, make_provider
 from service.schemas import (
     AdminStats,
     FeedbackRequest,
@@ -97,19 +98,25 @@ def create_app(
     settings: Settings | None = None,
     predictor: PricePredictor | None = None,
     store: Store | None = None,
+    provider: ModelProvider | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
     holder = ModelHolder(predictor)
+    provider = provider or make_provider(settings)
     store = store or make_store(settings.store, settings.store_dir, settings.database_url)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         if holder.get() is None:
             try:
-                holder.swap(PricePredictor.load(settings.model_path))
-                log.info("loaded model %s from %s", holder.get().version, settings.model_path)
+                holder.swap(
+                    load_with_retry(
+                        provider, settings.model_load_attempts, settings.model_load_delay_s
+                    )
+                )
+                log.info("loaded model %s", holder.get().version)
             except Exception:  # noqa: BLE001
-                log.exception("could not load model from %s", settings.model_path)
+                log.exception("could not load the model; /health will report 503")
         yield
         close = getattr(store, "close", None)
         if close:
@@ -262,7 +269,7 @@ def create_app(
     @app.post("/admin/reload-model", response_model=ReloadResponse, tags=["admin"])
     def admin_reload(_: None = Depends(require_admin)):
         try:
-            new = PricePredictor.load(settings.model_path)
+            new = provider.load()
         except Exception:
             log.exception("reload failed; keeping current model")
             raise HTTPException(

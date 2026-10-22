@@ -49,7 +49,7 @@ def test_health_ok_when_model_loaded(client, predictor):
 
 
 def test_health_503_without_model(tmp_path):
-    settings = Settings(model_path=tmp_path / "missing.joblib")
+    settings = Settings(model_path=tmp_path / "missing.json.gz")
     with TestClient(create_app(settings, store=MemoryStore())) as c:
         response = c.get("/health")
         assert response.status_code == 503
@@ -220,7 +220,7 @@ def test_admin_stats_counts(client):
 
 
 def test_reload_swaps_model_and_keeps_old_on_failure(predictor, tmp_path):
-    path = tmp_path / "model.joblib"
+    path = tmp_path / "model.json.gz"
     predictor.save(path)
     settings = Settings(admin_token="s3cret", model_path=path)
     with TestClient(create_app(settings, predictor, MemoryStore())) as c:

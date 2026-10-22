@@ -30,7 +30,7 @@ Schema lives in `supabase/migrations/` (applied in filename order). The API talk
 
 ## One-time setup on Supabase
 1. Create a project (free tier). Region close to your Render region.
-2. Apply the migrations (four files, in order) — either `supabase link --project-ref <ref>` then `supabase db push`
+2. Apply the migrations (five files, in order; the last, `20261108000000_retention.sql`, adds `purge_old_data()` — see `docs/privacy.md`) — either `supabase link --project-ref <ref>` then `supabase db push`
    (run `supabase init` first if the repo has no `supabase/config.toml`), or paste the files
    into the SQL editor in order.
 3. In the SQL editor set passwords for the two roles (generate long random ones; keep them out of git):

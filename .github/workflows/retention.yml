@@ -1,0 +1,38 @@
+name: Data retention
+
+# Monthly: apply the retention policy in docs/privacy.md through public.purge_old_data(). The
+# pipeline database role cannot delete rows directly; that SQL function is the one controlled way.
+on:
+  schedule:
+    - cron: "0 4 1 * *" # 1st of the month, 04:00 UTC
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only count what would be deleted or cleared"
+        type: boolean
+        default: true
+
+concurrency:
+  group: retention
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  purge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: retrain # holds the carprice_trainer database secret
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+      - run: uv sync --group api
+      - env:
+          DATABASE_URL: ${{ secrets.TRAINER_DATABASE_URL }}
+          # scheduled runs do the real thing; a manual run defaults to a dry run
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.dry_run || 'false' }}
+        run: |
+          args=()
+          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          uv run --group api python training/run_retention.py "${args[@]}"

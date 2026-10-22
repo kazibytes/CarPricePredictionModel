@@ -1,0 +1,200 @@
+# Car Price Prediction — Roadmap (Train → Ship → Retrain)
+
+Single source of truth for "what comes next". Work top to bottom. A phase is done only when
+its **Exit criteria** are all true. Tick boxes as you go.
+
+## 0. Locked decisions
+
+| # | Decision | Consequence |
+|---|----------|-------------|
+| D1 | Data = PakWheels **asking prices** (not sale prices) | Product wording: "estimated market asking price". Sale-price feedback is used for *calibration*, not mixed into training (see Phase 8). |
+| D2 | Currency = **PKR** | API returns PKR; no FX anywhere. Round to nearest PKR 5,000 for display. |
+| D3 | Priority = **quality of predictions** | Benchmark several model families; regression on log(price); give a price *range*, not just a point. |
+| D4 | Training runs on **GitHub Actions** (scheduled/manual), not Lambda | Free, 6h limit, 7 GB RAM, easy logs + approval step. Lambda is dropped. S3 stays for artifacts. |
+| D5 | One shared Python package used by training **and** API | Prevents train/serve skew. |
+
+## 0.1 Findings from the current code (fix in Phase 1–4)
+
+- `model/car_price_prediction.py` is a **3-class classifier** (`price_category`, one softmax layer), not a price regressor.
+- `price_category` is *derived from price* → target leakage if used as a feature. `api/api_endpoints.py` even asks the **user for `price`** and `price_category` as inputs — the API would require the answer to predict the answer.
+- API loads `model.joblib`, but training never produces it. Preprocessing (scaler, one-hot columns) is not saved.
+- `title` (e.g. "Toyota Sienta 2019") is used as a high-cardinality one-hot; `model` column is actually the **year**; `post_date`, `post_day_of_week`, `color` are weak/noisy; `mileage_category` is derived.
+- Random `train_test_split` on scraped listings leaks: the same car re-posted appears in both train and test.
+- Dataset is 47,657 rows (not 30k) — use the real number everywhere.
+
+---
+
+## Phase 1 — Repo foundations  _(½ day)_ — ✅ DONE
+
+- [x] Restructure into a package (root `pyproject.toml`, `src/carprice`; legacy `model/`, `api/` left untouched for now; `project_config/` is the TF/WSL environment):
+  ```
+  src/carprice/        # schema.py, features.py, model.py, predict.py, validate.py
+  training/            # retrain.py, stages/, configs/
+  api/                 # FastAPI app (imports carprice)
+  tests/
+  docs/
+  ```
+- [x] Root `.gitignore`; `uv.lock` kept; Python >=3.12,<3.14. (`.idea/` files are still tracked — untrack when convenient.)
+- [x] `ruff`, `pytest`, `pre-commit` config (run `uv run pre-commit install` once) and `.env.example`.
+- [x] Decided: `data/` is git-ignored and reproducible from the CSV; hash-named snapshots go to S3 in Phase 6/8. Original dataset decision:: keep CSV out of git history growth → store snapshots in S3 (hash-named), keep only a small sample in repo.
+- [x] (optional, later) Rename project/IDE module (`learningtensorflow` → `carprice`) when convenient.
+
+**Exit:** `uv run pytest` and `ruff check` pass; CI workflow (`.github/workflows/ci.yml`) runs them on every push. ✅ (CI not yet seen running — needs first push.)
+
+## Phase 2 — Data audit & cleaning of the base dataset  _(2–3 days)_ — ✅ DONE (see `docs/data_contract.md`)
+
+Goal: a trustworthy `clean_base.parquet` + a frozen **golden test set**.
+
+- [x] Profile every column (nulls, ranges, cardinality, weird values like `registered = "Un-Registered"` vs city, `"Not Available"` transmission).
+- [x] Parse `title` → `make`, `model_name`, `variant`, (year is already in `model`; rename to `model_year`).
+- [x] **Drop leakage/derived columns** from features: `price_category`, `mileage_category`, `vehicle_age` (recompute from `model_year` & `post_date` if kept), `post_day_of_week`.
+- [x] Hard-rule cleaning (log counts removed per rule): year range, mileage 0–1M and plausible for age, engine cc range per fuel type, price floor/ceiling, placeholder prices (e.g. 1, 12345, 111111).
+- [x] Statistical outliers: per `(make, model_name, model_year)` group use median/MAD on `log(price)`; **flag, inspect, then drop** — don't drop blindly.
+- [x] **Deduplicate re-posts**: key on `(title, city, mileage, engine_capacity, color)` ± price; keep latest.
+- [x] Normalize categories (city spelling, `registered` → registered_city / unregistered boolean).
+- [x] **Golden test set** (e.g. 10%): split **by group** (duplicate-key group) and, if `post_date` span allows, hold out the **most recent** period. Save with hash; never train on it, never tune on it.
+- [x] Write `docs/data_contract.md`: columns, types, allowed ranges, vocab files (`makes.json`, etc.).
+
+**Exit:** `train_pool.parquet` + `golden_test.parquet` exist, reproducible from `uv run python training/prepare_data.py`, cleaning report in `data/cleaning_report.json`. ✅
+
+## Phase 3 — Model development  _(1–2 weeks, the quality phase)_
+
+Target: `y = log(price)`. Metrics (report all, on CV and golden set): **MdAPE**, MAPE, **% within ±10% / ±20%**, RMSE on log price, plus per-segment (make, price band, age band).
+
+- [x] Baseline 0: median price by `(make, model_name, model_year)` with fallbacks. **Golden MdAPE 7.2%, within-10% 61.7%, within-20% 84.2%.** Anything fancier must beat this.
+- [ ] Baseline 1: ridge regression on a clean feature set.
+- [x] Contender A (CatBoost, untuned `catboost_v0`): **CV MdAPE 5.7%, golden MdAPE 5.6%, within-10% 71.5%, within-20% 89.3%.** Weak spots: cars > 20y old (13.6%), price < 1M (11.0%), > 10M (8.1%). Best iterations hit 1.7k–2.9k of 3k max → not converged, tune next.
+- [x] CatBoost tuning (Optuna, 13 trials, 2 CV folds, no golden): hyperparameters barely matter (best vs untuned: RMSLE 0.1475 vs 0.1476). `catboost_v1` confirmed on 5 folds: CV MdAPE 5.7%, golden 5.6% — same as v0. Gains must come from features/data, not tuning.
+- [x] LightGBM (`lightgbm_v0`, 3 s/fold): **CV MdAPE 5.4%, golden 5.3%, within-10% 71.8%, within-20% 89.7%** — best single model so far, and ~100x cheaper to train than CatBoost.
+- [x] TF embeddings MLP (`tf_embed_v0`): CV MdAPE 5.5% (best CV RMSLE 0.140) but golden 5.8% / bias −2% — the fixed-epoch refit on the full pool is unstable (best epochs varied 65–179). Next: average the 5 fold models instead of refitting.
+- [x] Error analysis (OOF, train pool only; `training/error_analysis.py`) → new cleaning rules (fake mileage like 123456, engine-size typos) and feature set v2 (EV flag, title tokens, title displacement). Re-cleaned data: 39,651 train / 4,448 golden rows. v2 features alone: ~no gain (golden MdAPE 5.2%, within-10% 72.5%) — error is mostly label noise.
+- [x] **LightGBM tuned (`lightgbm_v1`, Optuna 60 trials, 5-fold OOF, no golden): CV MdAPE 5.08%, within-10% 73.8%; GOLDEN MdAPE 5.2%, within-10% 73.9%, within-20% 91.0%, RMSLE 0.140.** Winner: Huber loss (alpha 0.13), extra_trees, 26 leaves, ~3.5k rounds at lr 0.04 (`artifacts/lightgbm_v1_params.json`). Current best single model.
+- [x] Blend (older, pre-re-clean numbers; `training/blend.py`, weights fit on OOF only): CV MdAPE 5.2%, golden 5.3%, within-10% 72.5%, RMSLE 0.138 — a small gain over LightGBM alone on golden.
+- [ ] Contender B: TensorFlow/Keras MLP with **embeddings** for categoricals (keeps your TF learning goal; may win as part of an ensemble).
+- [ ] Group K-fold CV (same grouping as golden split); tune with Optuna (budgeted).
+- [ ] **Uncertainty:** quantile models (P10/P50/P90) or conformal prediction → API returns `price_low / price_mid / price_high`.
+- [ ] Error analysis: worst 100 predictions, per-segment bias, rare make/model behaviour (fallback to make-level when model unseen).
+- [ ] Sanity/invariant tests: newer year ↑ price, lower mileage ↑ price, same car different city small delta.
+- [ ] Choose winner (or blend) by golden-set MdAPE + segment guardrails. Write a **model card** (data, metrics, limitations, "asking price" caveat).
+- [ ] Package as **one artifact** (preprocessing + model together, `.joblib` for sklearn/CatBoost or `.keras` + preprocessing graph). No separate `scaler.pkl`.
+
+**Exit:** champion `v1` beats baseline 0 by a clear margin on golden set, model card written, artifact loads and predicts in a fresh process via `carprice.predict`.
+
+## Phase 4 — Inference package & API contract  _(2–3 days)_
+
+- [ ] `carprice.predict.predict(features) -> {low, mid, high, model_version}` — the *only* inference path.
+- [ ] New request schema (no price, no category fields):
+  `make, model_name, variant?, model_year, mileage, fuel_type, transmission, engine_capacity, assembly, city, registered_city/unregistered, color?, client_id`
+- [ ] Unknown-category handling (graceful fallback + `warnings[]` in response).
+- [ ] Endpoints: `GET /health`, `GET /meta` (versions, allowed vocab for front-end dropdowns), `POST /predict`, `POST /feedback`, `GET /admin/stats` (auth).
+- [ ] Response: `predicted_price`, `range`, `currency="PKR"`, `model_version`, `request_id`.
+- [ ] Model loading from local file now; S3 pointer later (Phase 8). Load at startup, atomic swap holder.
+- [ ] Tests: schema validation, golden-input regression (known inputs → expected range), latency budget.
+- [ ] Dockerfile (slim, no TF if the winner doesn't need it), `/predict` p95 < 300 ms locally.
+
+**Exit:** `docker run` serves all endpoints; tests green; OpenAPI doc reviewed.
+
+## Phase 5 — Supabase schema  _(1–2 days)_
+
+Use SQL migrations in `supabase/migrations/` (not click-ops).
+
+- [ ] `raw_requests(id, request_id, client_id, features jsonb, prediction, range_low, range_high, model_version, created_at)`
+- [ ] `feedback(id, request_id → raw_requests, label_type {sale_confirmed|user_estimate|listing_ask}, price_pkr, notes, created_at, status {pending|accepted|quarantined|rejected}, reason_code, trust_score)`
+- [ ] `quarantine` view/table reasons; `training_run_rows(run_id, feedback_id)` for idempotent consumption.
+- [ ] `model_versions(version, status {candidate|champion|archived|rejected}, s3_uri, data_snapshot_hash, git_sha, metrics jsonb, created_at, approved_by)`
+- [ ] `training_runs(id, trigger, started_at, finished_at, outcome, report_uri)`
+- [ ] RLS on: API uses a server-side key only; browser never talks to Supabase directly.
+- [ ] Async logging in API (background task, never blocks or fails `/predict`).
+
+**Exit:** migrations apply on a clean project; `/predict` + `/feedback` write rows end-to-end locally.
+
+## Phase 6 — Infrastructure & first deploy  _(2–3 days)_
+
+- [ ] AWS: **budget alarm first** ($20/$50/$100 thresholds), IAM user/role with least privilege to one S3 bucket, bucket versioning on, block public access.
+- [ ] S3 layout: `datasets/<hash>.parquet`, `models/vN/{artifact, model_card.md, metrics.json}`, `models/latest.json` (pointer).
+- [ ] Render: deploy Docker service, env vars (Supabase, AWS read-only creds, `ADMIN_TOKEN`), health check path `/health`.
+- [ ] Keep-alive ping (GitHub Actions cron or cron-job.org) every ~10 min; accept first-hit cold start.
+- [ ] CORS locked to the Vercel domain; basic rate limiting per IP/`client_id`.
+- [ ] CI/CD: push to `master` → tests → Render deploy hook.
+
+**Exit:** public `POST /predict` works from curl, rows land in Supabase, model loaded from S3 pointer.
+
+## Phase 7 — Web front-end  _(1 week)_
+
+- [ ] React + Vite + TS; form built from `GET /meta` vocab (searchable make → model dropdowns).
+- [ ] Result: price range + "estimated market asking price" wording + disclaimer.
+- [ ] **Feedback UI:** "What would you expect / did it sell for?" → choose `label_type`; one-tap flow with the `request_id` held in state.
+- [ ] Error/loading/cold-start states ("waking up the server…").
+- [ ] Deploy to Vercel; env for API base URL.
+
+**Exit:** a stranger can get a prediction and submit feedback on mobile and desktop.
+
+## Phase 8 — Retraining pipeline  _(1–2 weeks)_
+
+Two data streams (this is the key design point):
+
+1. **Fresh listings (primary training data):** periodically re-scrape/refresh PakWheels listings. Same label meaning (asking price) → safe to merge. This keeps the model current with the market. _Check PakWheels ToS/robots, throttle politely, don't redistribute the data._
+2. **User feedback (secondary):** `sale_confirmed` rows are used to learn a **calibration ratio** (sale ÷ ask, by segment) shown as "typical sale price ≈ …", and for monitoring real-world error. `user_estimate` is monitoring-only. Do **not** mix sale prices into the asking-price training set unless explicitly weighted and tested.
+
+Pipeline (`training/retrain.py`, stage functions, each idempotent, each writes output + report):
+
+- [ ] **S1 Select** new listings + unconsumed accepted feedback (tracked via `training_run_rows`, not timestamps).
+- [ ] **S2 Validate** with the Phase-2 rules as code (`carprice.validate`): schema (pandera), hard rules, group outlier test, dedup, abuse checks for feedback (1 per request, rate/identical-value flags). Failures → `quarantine` with reason codes; mid-score ones await manual `verified`.
+- [ ] **S3 Snapshot** merged clean set → `datasets/<sha256>.parquet`; golden set is fixed and excluded.
+- [ ] **S4 Train** with the Phase-3 recipe, fixed seeds, log git SHA + snapshot hash + params.
+- [ ] **S5 Gate** challenger vs champion on the **same golden set** (+ a rolling "recent data" set): must improve MdAPE, no segment regresses > X%, invariant tests pass, latency/size limits. Fail closed.
+- [ ] **S6 Promote:** upload artifact + model card, insert `model_versions` as `candidate`, post report as workflow summary / PR comment. **Manual approval** (GitHub Environment protection) flips it to `champion` and updates `models/latest.json`.
+- [ ] API polls `latest.json` every few minutes → atomic swap; optional authenticated `/admin/reload-model` as "check now".
+- [ ] Rollback = repoint `latest.json` to previous version (documented, tested once).
+- [ ] **Triggers:** weekly *check* job; full train only if (≥ N new validated rows) OR (drift alert) OR manual dispatch.
+- [ ] Workflow secrets stored as GitHub Environment secrets; workflow has least-privilege AWS role.
+
+**Exit:** a manual-dispatch run produces a candidate, gate report, approval, live swap, and a verified rollback.
+
+## Phase 9 — Monitoring & drift  _(3–4 days)_
+
+- [ ] Weekly job computes: input drift (PSI per feature vs training snapshot), prediction distribution shift, unknown-category rate, rolling error on `sale_confirmed/user_estimate` feedback, request volume, p95 latency.
+- [ ] Write results to a `metrics` table; simple dashboard (Supabase SQL view or small page behind `/admin/stats`).
+- [ ] Alerts (GitHub issue or email) on: drift > threshold, error spike, API down, S3/AWS spend anomaly.
+
+**Exit:** a drift alert can be triggered on purpose in a test and reaches you.
+
+## Phase 10 — Hardening  _(ongoing, first pass 3–4 days)_
+
+- [ ] Privacy: no PII; `client_id` random per browser; privacy note on the site; retention policy for `raw_requests`.
+- [ ] Abuse: rate limits, request-size limits, bot protection for `/feedback`.
+- [ ] Backups: Supabase backups checked; S3 versioning on.
+- [ ] Load test `/predict` (a few hundred RPS burst isn't needed — verify Render instance memory/latency).
+- [ ] Runbook `docs/RUNBOOK.md`: deploy, rollback, rotate keys, retrain manually, restore.
+- [ ] Security review pass (secrets, admin auth, CORS, dependency audit).
+
+## Phase 11 — Android app  _(after web is stable)_
+
+- [ ] Jetpack Compose client over the same API (`/meta`, `/predict`, `/feedback`); reuse OpenAPI to generate the client.
+- [ ] Offline-tolerant feedback queue; Play internal testing track.
+
+---
+
+## Operating loop (steady state)
+
+```
+weekly   check job → enough new validated data? drift? ──no──► stop
+                                  │yes
+                          retrain.py (S1..S5) ─► gate fails ─► stop, keep champion, file report
+                                  │pass
+                      candidate + report ─► you approve ─► champion + latest.json ─► API swaps
+monthly  refresh listings, review quarantine, review segment errors, review costs
+quarterly re-run model-family benchmark (Phase 3) — a new architecture may beat the incumbent
+```
+
+## "What's next?" cheat-sheet
+
+| If you're at… | Next action |
+|---------------|-------------|
+| Phases 1–2 done | **Phase 3: baseline 0 (median by make/model/year), then CatBoost** |
+| Clean data exists | Phase 3 baseline 0, then CatBoost |
+| Winner chosen | Phase 4 `carprice.predict` + API schema |
+| API local-green | Phase 5 Supabase migrations → Phase 6 deploy |
+| Deployed | Phase 7 web UI with feedback |
+| Feedback flowing | Phase 8 pipeline (start by coding S2 validation + S5 gate as tests) |
+| Pipeline live | Phase 9 monitoring → Phase 10 hardening → Phase 11 Android |

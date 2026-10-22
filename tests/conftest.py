@@ -98,6 +98,7 @@ def clean_pg(pg: Pg) -> Pg:
     with psycopg.connect(pg.admin_dsn, autocommit=True) as conn:
         conn.execute(
             "truncate public.training_run_rows, public.training_runs, public.feedback, "
-            "public.raw_requests, public.model_versions restart identity cascade"
+            "public.raw_requests, public.model_versions, public.monitoring_metrics "
+            "restart identity cascade"
         )
     return pg

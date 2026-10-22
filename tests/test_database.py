@@ -10,7 +10,14 @@ from conftest import MIGRATIONS
 psycopg = pytest.importorskip("psycopg")
 errors = psycopg.errors
 
-TABLES = ["raw_requests", "feedback", "training_runs", "training_run_rows", "model_versions"]
+TABLES = [
+    "raw_requests",
+    "feedback",
+    "training_runs",
+    "training_run_rows",
+    "model_versions",
+    "monitoring_metrics",
+]
 
 
 def connect(dsn):
@@ -79,7 +86,9 @@ def test_tables_exist_with_row_level_security(pg):
 
 
 @pytest.mark.parametrize("role", ["anon", "authenticated"])
-@pytest.mark.parametrize("relation", [*TABLES, "feedback_quarantine", "training_candidates"])
+@pytest.mark.parametrize(
+    "relation", [*TABLES, "feedback_quarantine", "training_candidates", "monitoring_latest"]
+)
 def test_public_supabase_keys_can_read_nothing(clean_pg, role, relation):
     with connect(clean_pg.admin_dsn) as conn:
         conn.execute(f"set role {role}")
@@ -247,3 +256,67 @@ def test_training_candidates_and_quarantine_views(clean_pg):
     # #1 was consumed by a succeeded run; #2 only by a failed run, so it is still a candidate
     assert candidates == {f"fb_{2:016x}", f"fb_{3:016x}"}
     assert quarantined == {f"fb_{4:016x}", f"fb_{5:016x}"}
+
+
+# --- monitoring ----------------------------------------------------------------------------
+
+
+def add_metric(conn, metric="psi.make", value=0.05, status="ok", computed_at="2026-11-02 06:00+00"):
+    conn.execute(
+        "insert into public.monitoring_metrics "
+        "(computed_at, window_start, window_end, model_version, metric, value, status) "
+        "values (%s, '2026-10-26 00:00+00', '2026-11-02 00:00+00', 'v1.0.0', %s, %s, %s)",
+        (computed_at, metric, value, status),
+    )
+
+
+def test_latency_is_stored_and_must_not_be_negative(clean_pg):
+    with connect(clean_pg.api_dsn) as conn:
+        add_request(conn, n=1)
+    with connect(clean_pg.admin_dsn) as conn:
+        conn.execute("update public.raw_requests set latency_ms = 42")
+        assert conn.execute("select latency_ms from public.raw_requests").fetchone()[0] == 42
+        with pytest.raises(errors.CheckViolation):
+            conn.execute("update public.raw_requests set latency_ms = -1")
+
+
+def test_the_trainer_role_writes_and_reads_metrics_but_the_api_role_cannot(clean_pg):
+    with connect(clean_pg.trainer_dsn) as conn:
+        add_metric(conn)
+        assert conn.execute("select count(*) from public.monitoring_metrics").fetchone()[0] == 1
+        with pytest.raises(errors.InsufficientPrivilege):
+            conn.execute("update public.monitoring_metrics set value = 1")
+        with pytest.raises(errors.InsufficientPrivilege):
+            conn.execute("delete from public.monitoring_metrics")
+    with connect(clean_pg.api_dsn) as conn:
+        with pytest.raises(errors.InsufficientPrivilege):
+            conn.execute("select * from public.monitoring_metrics")
+        with pytest.raises(errors.InsufficientPrivilege):
+            add_metric(conn)
+
+
+def test_metric_values_are_validated_and_unique_per_run(clean_pg):
+    with connect(clean_pg.admin_dsn) as conn:
+        add_metric(conn)
+        with pytest.raises(errors.UniqueViolation):
+            add_metric(conn)  # the same metric twice in one run
+        with pytest.raises(errors.CheckViolation):
+            add_metric(conn, metric="psi.city", status="fine")
+        with pytest.raises(errors.CheckViolation):
+            conn.execute(
+                "insert into public.monitoring_metrics (window_start, window_end, metric, status) "
+                "values ('2026-11-02', '2026-11-01', 'x', 'ok')"
+            )
+
+
+def test_monitoring_latest_shows_the_newest_value_of_each_metric(clean_pg):
+    with connect(clean_pg.admin_dsn) as conn:
+        add_metric(conn, "psi.make", 0.05, "ok", "2026-11-02 06:00+00")
+        add_metric(conn, "psi.make", 0.31, "alert", "2026-11-09 06:00+00")
+        add_metric(conn, "latency_p95_ms", 120, "ok", "2026-11-09 06:00+00")
+    with connect(clean_pg.trainer_dsn) as conn:
+        rows = {
+            r[0]: (r[1], r[2])
+            for r in conn.execute("select metric, value, status from public.monitoring_latest")
+        }
+    assert rows == {"psi.make": (0.31, "alert"), "latency_p95_ms": (120, "ok")}

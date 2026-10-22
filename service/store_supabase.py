@@ -44,8 +44,8 @@ class SupabaseStore:
                 """
                 insert into public.raw_requests
                     (request_id, client_id, features, predicted_price, price_low, price_high,
-                     model_version, created_at)
-                values (%s, %s, %s, %s, %s, %s, %s, %s)
+                     model_version, created_at, latency_ms)
+                values (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                 on conflict (request_id) do nothing
                 """,
                 (
@@ -57,6 +57,7 @@ class SupabaseStore:
                     record["price_high"],
                     record["model_version"],
                     datetime.fromisoformat(record["created_at"]),
+                    record.get("latency_ms"),
                 ),
             )
 

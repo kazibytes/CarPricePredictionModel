@@ -19,6 +19,7 @@ def prediction(request_id="req_00000000000000a1", **overrides) -> dict:
         "predicted_price": 3_012_345.5,
         "price_low": 2_700_000.0,
         "price_high": 3_300_000.0,
+        "latency_ms": 12,
     } | overrides
 
 

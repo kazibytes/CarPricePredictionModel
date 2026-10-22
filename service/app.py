@@ -6,6 +6,7 @@ import logging
 import math
 import secrets
 import threading
+import time
 import uuid
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -191,7 +192,9 @@ def create_app(
     ):
         car = CarInput(**body.model_dump(exclude={"client_id"}))
         try:
+            started = time.perf_counter()
             result = model.predict_one(car)
+            latency_ms = round((time.perf_counter() - started) * 1000)
         except Exception:
             log.exception("prediction failed")
             raise HTTPException(status_code=500, detail="Prediction failed.") from None
@@ -211,6 +214,7 @@ def create_app(
                 "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
                 "model_version": result["model_version"],
                 "features": car.model_dump(),
+                "latency_ms": latency_ms,
                 "predicted_price": result["predicted_price"],
                 "price_low": result["price_low"],
                 "price_high": result["price_high"],

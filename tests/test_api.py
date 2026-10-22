@@ -122,6 +122,7 @@ def test_predict_is_logged_with_unrounded_values(client, store):
     record = store.get_prediction(request_id)
     assert record["client_id"] == "web-abc123"
     assert record["features"]["make"] == "Toyota"
+    assert isinstance(record["latency_ms"], int) and 0 <= record["latency_ms"] < 5_000
     assert record["price_low"] <= record["predicted_price"] <= record["price_high"]
 
 

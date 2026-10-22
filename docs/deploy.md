@@ -118,7 +118,7 @@ role passwords, copy the **transaction pooler** URL for `carprice_api`).
    | `AWS_REGION` | `ap-southeast-1` |
    | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | the **api-reader** pair (never the publisher's) |
    | `DATABASE_URL` | the `carprice_api` pooler URL from step 6 |
-   | `CORS_ORIGINS` | `http://localhost:5173` for now; add the Vercel URL in Phase 7 |
+   | `CORS_ORIGINS` | `http://localhost:5173` for now; replace with the Vercel origin in step 10 |
 
    `ADMIN_TOKEN` is generated for you — copy it from the service's *Environment* tab for admin calls.
 4. First deploy takes several minutes (Docker build). In the logs look for `downloaded model v1.0.0` and
@@ -139,6 +139,20 @@ Variables → New repository variable* `API_URL` = `https://<service>.onrender.c
 `keepalive.yml` then pings `/health` every 10 minutes. (GitHub pauses scheduled workflows after 60 days of
 no repository activity; cron-job.org is an alternative.) One always-on free service uses ~720 of the
 750 free instance-hours in a month, so do not add a second one.
+
+## 10. Web front-end on Vercel 🔑
+1. vercel.com → **Add New → Project** → import the GitHub repo.
+2. **Root Directory: `web`** (Vercel then picks up `web/vercel.json`; the framework is detected as Vite).
+3. Environment variable `VITE_API_URL` = `https://<service>.onrender.com` (no trailing slash). It is baked in
+   at build time and is public by design — never put a secret in a `VITE_` variable.
+4. Deploy, then copy the site's URL (e.g. `https://carprice-xyz.vercel.app`).
+5. **Back on Render → Environment**: set `CORS_ORIGINS` to exactly that origin (scheme + host, no path, no
+   trailing slash; comma-separate to allow several, e.g. a custom domain). Save — Render redeploys.
+6. Open the Vercel URL on your phone and a laptop: the form should load (first load may say the server is
+   waking up), an estimate should appear, and feedback should say "Thank you". If the form shows an error
+   instead, open the browser console: a CORS message means step 5 is wrong or has not finished deploying.
+7. Vercel preview deployments get their own URLs; they will not be allowed by CORS unless you add them, which
+   is the safe default.
 
 ---
 

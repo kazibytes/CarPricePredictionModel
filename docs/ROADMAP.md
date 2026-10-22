@@ -122,15 +122,18 @@ Use SQL migrations in `supabase/migrations/` (not click-ops).
 
 **Exit:** public `POST /predict` works from curl, rows land in Supabase, model loaded from the S3 pointer — verified locally with a fake S3 server; real-account verification pending.
 
-## Phase 7 — Web front-end  _(1 week)_
+## Phase 7 — Web front-end  _(1 week)_ — ✅ BUILT & TESTED (`web/`, `docs/web.md`); 🔑 Vercel deploy pending (`docs/deploy.md` step 10)
 
-- [ ] React + Vite + TS; form built from `GET /meta` vocab (searchable make → model dropdowns).
-- [ ] Result: price range + "estimated market asking price" wording + disclaimer.
-- [ ] **Feedback UI:** "What would you expect / did it sell for?" → choose `label_type`; one-tap flow with the `request_id` held in state.
-- [ ] Error/loading/cold-start states ("waking up the server…").
-- [ ] Deploy to Vercel; env for API base URL.
+- [x] React 19 + Vite 8 + TypeScript; form built from `GET /meta` (make → model suggestions, free text allowed for unseen cars), client-side validation mirroring the API limits.
+- [x] Result: estimate in rupees and lakh/crore, 80% range bar, model warnings, and plain "asking price from PakWheels (April–May 2024), not a sale price" wording.
+- [x] Feedback UI: sold for / worth / listing at, price field that understands "28 lakh", optional notes with a privacy reminder; 409/404/503/network each handled; resets per estimate.
+- [x] Loading, cold-start ("server is waking up"), error + retry, and validation states; light/dark; mobile-first (375 px, no horizontal scroll); keyboard- and screen-reader-friendly markup.
+- [x] 75 front-end tests + backend contract tests on shared fixtures (`/contract`, including a recorded real 422). Verified in a real browser against the real model.
+- [x] CI job (`web`: typecheck, tests, build); `web/vercel.json`; `VITE_API_URL`.
+- [ ] 🔑 Deploy to Vercel and set `CORS_ORIGINS` on Render; then test the deployed pair on a phone.
+- [ ] Not done: Urdu, Content-Security-Policy (needs final domains), real-device / Safari / screen-reader testing, rate limiting (Phase 10).
 
-**Exit:** a stranger can get a prediction and submit feedback on mobile and desktop.
+**Exit:** a stranger can get a prediction and submit feedback on mobile and desktop — verified locally; deployed verification pending.
 
 ## Phase 8 — Retraining pipeline  _(1–2 weeks)_
 
@@ -194,7 +197,7 @@ quarterly re-run model-family benchmark (Phase 3) — a new architecture may bea
 
 | If you're at… | Next action |
 |---------------|-------------|
-| Phases 1–5 done, Phase 6 code done | **Work through `docs/deploy.md` (budget alarm first), then Phase 7: web front-end** |
+| Phases 1–7 built | **Finish `docs/deploy.md` (incl. Vercel step 10), then Phase 8: the retraining pipeline** |
 | Clean data exists | Phase 3 baseline 0, then CatBoost |
 | Winner chosen | Phase 4 `carprice.predict` + API schema |
 | API local-green | Phase 5 Supabase migrations → Phase 6 deploy |

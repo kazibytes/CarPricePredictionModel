@@ -12,6 +12,9 @@ export type ErrorKind =
   | "not_found" // 404
   | "conflict" // 409
   | "unavailable" // 503: model or storage not ready
+  | "rate_limited" // 429: too many requests; retryAfter says how long to wait
+  | "forbidden" // 403: e.g. feedback for an estimate another client made
+  | "gone" // 410: the estimate is too old for feedback
   | "server"; // anything else
 
 export class ApiError extends Error {
@@ -21,6 +24,8 @@ export class ApiError extends Error {
     readonly status = 0,
     /** field name -> message, for 422 responses */
     readonly fieldErrors: Record<string, string> = {},
+    /** seconds to wait before retrying, for 429 responses */
+    readonly retryAfter?: number,
   ) {
     super(message);
     this.name = "ApiError";
@@ -72,6 +77,25 @@ export function createApi(baseUrl: string = import.meta.env.VITE_API_URL ?? "", 
     switch (response.status) {
       case 422:
         throw new ApiError("validation", "Please check the highlighted fields.", 422, fieldErrorsFrom(detail));
+      case 429: {
+        const header = Number(response.headers.get("Retry-After"));
+        const wait = Number.isFinite(header) && header > 0 ? Math.ceil(header) : 30;
+        throw new ApiError(
+          "rate_limited",
+          `You are sending requests too quickly. Please wait ${wait} seconds and try again.`,
+          429,
+          {},
+          wait,
+        );
+      }
+      case 403:
+        throw new ApiError(
+          "forbidden",
+          "This estimate was made in a different browser session. Please get a new estimate.",
+          403,
+        );
+      case 410:
+        throw new ApiError("gone", text ?? "This estimate is too old to attach feedback to.", 410);
       case 404:
         throw new ApiError("not_found", text ?? "Not found.", 404);
       case 409:

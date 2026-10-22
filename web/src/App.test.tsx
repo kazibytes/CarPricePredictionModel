@@ -146,6 +146,37 @@ describe("estimating", () => {
   });
 });
 
+describe("when the server asks us to slow down", () => {
+  it("tells the user how long to wait and leaves the form usable", async () => {
+    const limited = new ApiError(
+      "rate_limited",
+      "You are sending requests too quickly. Please wait 42 seconds and try again.",
+      429,
+      {},
+      42,
+    );
+    const predict = vi.fn().mockRejectedValueOnce(limited).mockResolvedValueOnce(predictResponse);
+    render(<App api={makeApi({ predict })} />);
+    await fillAndEstimate();
+    expect(await screen.findByText(/Please wait 42 seconds/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Estimate price" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Estimate price" }));
+    expect(await screen.findByText("PKR 5,280,000")).toBeInTheDocument();
+  });
+
+  it("explains a refused feedback instead of failing silently", async () => {
+    const sendFeedback = vi
+      .fn()
+      .mockRejectedValue(new ApiError("gone", "This estimate is too old to attach feedback to.", 410));
+    render(<App api={makeApi({ sendFeedback })} />);
+    await fillAndEstimate();
+    await screen.findByRole("heading", { name: "Help improve this tool" });
+    await user.type(screen.getByLabelText("Price (PKR)"), "50 lakh");
+    await user.click(screen.getByRole("button", { name: "Send feedback" }));
+    expect(await screen.findByText(/too old to attach feedback/)).toBeInTheDocument();
+  });
+});
+
 describe("feedback", () => {
   async function estimated(api: Api) {
     render(<App api={api} />);

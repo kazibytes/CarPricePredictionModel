@@ -4,6 +4,7 @@ import feedbackResponse from "../../contract/feedback_response.json";
 import meta from "../../contract/meta.json";
 import predictRequest from "../../contract/predict_request.json";
 import predictResponse from "../../contract/predict_response.json";
+import rateLimited from "../../contract/rate_limited_429.json";
 import validation422 from "../../contract/validation_error_422.json";
 import { ApiError, createApi } from "./api";
 import type { FeedbackRequest, PredictRequest } from "./types";
@@ -67,6 +68,43 @@ describe("api client", () => {
       .catch((e: unknown) => e);
     expect((error as ApiError).kind).toBe(kind);
     expect((error as ApiError).status).toBe(status);
+  });
+
+  it("turns a recorded 429 into a friendly message with the wait time from Retry-After", async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify(rateLimited.body), { status: 429, headers: rateLimited.headers }),
+    );
+    const error = await createApi("", fetchMock as unknown as typeof fetch)
+      .predict(predictRequest as PredictRequest)
+      .catch((e: unknown) => e);
+    const apiError = error as ApiError;
+    expect(apiError.kind).toBe("rate_limited");
+    expect(apiError.retryAfter).toBe(60);
+    expect(apiError.message).toBe(
+      "You are sending requests too quickly. Please wait 60 seconds and try again.",
+    );
+  });
+
+  it("falls back to a default wait when Retry-After is missing or nonsense", async () => {
+    const cases: Record<string, string>[] = [{}, { "Retry-After": "soon" }, { "Retry-After": "-5" }];
+    for (const headers of cases) {
+      const fetchMock = vi.fn(async () => new Response("{}", { status: 429, headers }));
+      const error = await createApi("", fetchMock as unknown as typeof fetch)
+        .getMeta()
+        .catch((e: unknown) => e);
+      expect((error as ApiError).retryAfter).toBe(30);
+    }
+  });
+
+  it.each([
+    [403, "forbidden"],
+    [410, "gone"],
+  ])("maps HTTP %i to %s for feedback", async (status, kind) => {
+    const error = await createApi("", respond(status, { detail: "x" }))
+      .sendFeedback(feedbackRequest as FeedbackRequest)
+      .catch((e: unknown) => e);
+    expect((error as ApiError).kind).toBe(kind);
   });
 
   it("does not leak a server's non-JSON error page", async () => {

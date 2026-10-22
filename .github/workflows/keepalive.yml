@@ -9,6 +9,9 @@ on:
     - cron: "*/10 * * * *"
   workflow_dispatch:
 
+permissions:
+  contents: read # least privilege: no job here needs to write
+
 jobs:
   ping:
     if: vars.API_URL != ''

@@ -135,27 +135,22 @@ Use SQL migrations in `supabase/migrations/` (not click-ops).
 
 **Exit:** a stranger can get a prediction and submit feedback on mobile and desktop — verified locally; deployed verification pending.
 
-## Phase 8 — Retraining pipeline  _(1–2 weeks)_
+## Phase 8 — Retraining pipeline  _(1–2 weeks)_ — ✅ BUILT & TESTED (`training/retrain/`, `src/carprice/{training,gate,feedback_review}.py`, `docs/retraining.md`); 🔑 GitHub/AWS setup pending
 
-Two data streams (this is the key design point):
+Design change vs the original sketch: **new listings** (same label meaning) are the training data; **feedback** is reviewed and used for monitoring/calibration, not training.
 
-1. **Fresh listings (primary training data):** periodically re-scrape/refresh PakWheels listings. Same label meaning (asking price) → safe to merge. This keeps the model current with the market. _Check PakWheels ToS/robots, throttle politely, don't redistribute the data._
-2. **User feedback (secondary):** `sale_confirmed` rows are used to learn a **calibration ratio** (sale ÷ ask, by segment) shown as "typical sale price ≈ …", and for monitoring real-world error. `user_estimate` is monitoring-only. Do **not** mix sale prices into the asking-price training set unless explicitly weighted and tested.
+- [x] **check** (weekly): new listing batches the champion has not seen (by content hash) ≥ threshold, or forced.
+- [x] **S1/S2** listings through the Phase-2 cleaning with quarantine; unreadable batches reported, not fatal. Feedback reviewed (ratio plausibility, floods, repeats, trust) into `accepted/quarantined/rejected` via the least-privilege DB role; sale-vs-estimate calibration reported.
+- [x] **S3** snapshot with content hashes; golden membership stable as data grows.
+- [x] **S4** same recipe and hyper-parameters as the champion, recency weighting, conformal range.
+- [x] **S5** gate: challenger vs champion on the same golden set with a paired bootstrap — not worse, **clearly** better (CI below zero overall or on newer listings), no segment regression, honest 80% range, sanity suite, speed/size. Fails closed. (A real dry run showed a noise-level gain must not pass — fixed.)
+- [x] **S6** promote (separate job behind a required-reviewer environment): data snapshot + model → S3, pointer moved last, registry updated; idempotent; refuses blocked/tampered/overwriting promotions. Rollback via `--pointer-only`.
+- [x] API **follows the pointer** (`MODEL_POLL_SECONDS`), rejects models that fail to load or predict.
+- [x] GitHub workflow (`retrain.yml`: check → retrain → promote), OIDC roles (`infra/aws/github-oidc.yaml`): the unattended job can only read; only the approved job can write.
+- [ ] 🔑 Setup: OIDC stack, two GitHub environments (`production` with required reviewers), variables/secrets, first batch, first manual run (`docs/retraining.md`).
+- [ ] Known gap: no time feature in the model — a candidate cannot learn a price *trend*; see the doc.
 
-Pipeline (`training/retrain.py`, stage functions, each idempotent, each writes output + report):
-
-- [ ] **S1 Select** new listings + unconsumed accepted feedback (tracked via `training_run_rows`, not timestamps).
-- [ ] **S2 Validate** with the Phase-2 rules as code (`carprice.validate`): schema (pandera), hard rules, group outlier test, dedup, abuse checks for feedback (1 per request, rate/identical-value flags). Failures → `quarantine` with reason codes; mid-score ones await manual `verified`.
-- [ ] **S3 Snapshot** merged clean set → `datasets/<sha256>.parquet`; golden set is fixed and excluded.
-- [ ] **S4 Train** with the Phase-3 recipe, fixed seeds, log git SHA + snapshot hash + params.
-- [ ] **S5 Gate** challenger vs champion on the **same golden set** (+ a rolling "recent data" set): must improve MdAPE, no segment regresses > X%, invariant tests pass, latency/size limits. Fail closed.
-- [ ] **S6 Promote:** upload artifact + model card, insert `model_versions` as `candidate`, post report as workflow summary / PR comment. **Manual approval** (GitHub Environment protection) flips it to `champion` and updates `models/latest.json`.
-- [ ] API polls `latest.json` every few minutes → atomic swap; optional authenticated `/admin/reload-model` as "check now".
-- [ ] Rollback = repoint `latest.json` to previous version (documented, tested once).
-- [ ] **Triggers:** weekly *check* job; full train only if (≥ N new validated rows) OR (drift alert) OR manual dispatch.
-- [ ] Workflow secrets stored as GitHub Environment secrets; workflow has least-privilege AWS role.
-
-**Exit:** a manual-dispatch run produces a candidate, gate report, approval, live swap, and a verified rollback.
+**Exit:** a manual-dispatch run produces a candidate, a gate report, an approval, a live swap, and a verified rollback — each piece verified separately here; the full chain in GitHub is pending.
 
 ## Phase 9 — Monitoring & drift  _(3–4 days)_
 
@@ -197,7 +192,7 @@ quarterly re-run model-family benchmark (Phase 3) — a new architecture may bea
 
 | If you're at… | Next action |
 |---------------|-------------|
-| Phases 1–7 built | **Finish `docs/deploy.md` (incl. Vercel step 10), then Phase 8: the retraining pipeline** |
+| Phases 1–8 built | **Finish `docs/deploy.md` and `docs/retraining.md` setup, then Phase 9: monitoring and drift** |
 | Clean data exists | Phase 3 baseline 0, then CatBoost |
 | Winner chosen | Phase 4 `carprice.predict` + API schema |
 | API local-green | Phase 5 Supabase migrations → Phase 6 deploy |

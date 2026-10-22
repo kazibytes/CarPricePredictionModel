@@ -1,0 +1,108 @@
+name: Retrain model
+
+# Weekly check; trains only when enough new listing data exists (or when forced by hand).
+#   check    -> cheap: counts listing batches the production model has not seen
+#   retrain  -> trains a candidate and gates it against the champion; publishes NOTHING
+#   promote  -> runs only if the gate passed AND a required reviewer approves the `production`
+#               environment; it alone holds the credentials that can write to S3.
+# Setup (environments, variables, secrets, AWS roles): docs/retraining.md
+
+on:
+  schedule:
+    - cron: "0 3 * * 1" # Mondays 03:00 UTC (08:00 in Pakistan)
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Train even if there is not enough new data"
+        type: boolean
+        default: false
+      min_new_rows:
+        description: "New listings needed to trigger a run"
+        type: string
+        default: "3000"
+
+concurrency:
+  group: retrain
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write # OIDC: short-lived AWS credentials, no stored keys
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    environment: retrain
+    outputs:
+      should_run: ${{ steps.check.outputs.should_run }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_RETRAIN_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - run: uv sync --group api
+      - id: check
+        env:
+          S3_BUCKET: ${{ vars.S3_BUCKET }}
+          MIN_NEW_ROWS: ${{ github.event.inputs.min_new_rows || '3000' }}
+          FORCE: ${{ github.event.inputs.force || 'false' }}
+        run: |
+          args=(--min-new-rows "$MIN_NEW_ROWS")
+          if [ "$FORCE" = "true" ]; then args+=(--force); fi
+          uv run --group api python training/run_retrain.py check "${args[@]}"
+
+  retrain:
+    needs: check
+    if: needs.check.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: retrain
+    outputs:
+      gate_passed: ${{ steps.run.outputs.gate_passed }}
+      version: ${{ steps.run.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_RETRAIN_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - run: uv sync --group api --group train
+      - id: run
+        env:
+          S3_BUCKET: ${{ vars.S3_BUCKET }}
+          DATABASE_URL: ${{ secrets.TRAINER_DATABASE_URL }} # carprice_trainer role; optional
+          TRIGGER: ${{ github.event_name == 'schedule' && 'schedule' || 'manual' }}
+        run: uv run --group api --group train python training/run_retrain.py run --trigger "$TRIGGER" --out artifacts/retrain/run
+      - uses: actions/upload-artifact@v4
+        with:
+          name: retrain-run
+          path: artifacts/retrain/run
+          retention-days: 14
+
+  promote:
+    needs: retrain
+    if: needs.retrain.outputs.gate_passed == 'true'
+    runs-on: ubuntu-latest
+    environment: production # <- required reviewers = the manual approval
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: retrain-run
+          path: artifacts/retrain/run
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_PROMOTE_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - run: uv sync --group api
+      - env:
+          S3_BUCKET: ${{ vars.S3_BUCKET }}
+          DATABASE_URL: ${{ secrets.TRAINER_DATABASE_URL }}
+          API_URL: ${{ vars.API_URL }} # optional: also ask the API to reload now
+          ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+          APPROVER: ${{ github.actor }}
+        run: uv run --group api python training/run_retrain.py promote --run-dir artifacts/retrain/run --approved-by "$APPROVER"

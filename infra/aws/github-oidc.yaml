@@ -1,0 +1,119 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  Lets the retraining workflow use short-lived AWS credentials (GitHub OIDC) instead of stored access
+  keys. Two roles: carprice-retrain-read (what the unattended retrain job can do: read only) and
+  carprice-promote (can write models; assumable only from the `production` environment, which requires
+  a human approval). Deploy after storage.yaml.
+
+Parameters:
+  GitHubOwner:
+    Type: String
+    Description: GitHub user or organisation that owns the repository.
+  GitHubRepo:
+    Type: String
+    Description: Repository name (without the owner).
+  BucketName:
+    Type: String
+    Description: The bucket created by storage.yaml.
+  CreateOidcProvider:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "true"
+    Description: >
+      An AWS account can have only one GitHub OIDC provider. Set to "false" if it already exists
+      (IAM -> Identity providers lists token.actions.githubusercontent.com) and give its ARN below.
+  ExistingOidcProviderArn:
+    Type: String
+    Default: ""
+    Description: Only used when CreateOidcProvider is "false".
+
+Conditions:
+  MakeProvider: !Equals [!Ref CreateOidcProvider, "true"]
+
+Resources:
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: MakeProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList:
+        - sts.amazonaws.com
+
+  RetrainReadRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: carprice-retrain-read
+      MaxSessionDuration: 7200
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If [MakeProvider, !Ref GitHubOidcProvider, !Ref ExistingOidcProviderArn]
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                "token.actions.githubusercontent.com:aud": sts.amazonaws.com
+                "token.actions.githubusercontent.com:sub": !Sub "repo:${GitHubOwner}/${GitHubRepo}:environment:retrain"
+      Policies:
+        - PolicyName: read-models-and-listings
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource:
+                  - !Sub "arn:aws:s3:::${BucketName}/models/*"
+                  - !Sub "arn:aws:s3:::${BucketName}/datasets/*"
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !Sub "arn:aws:s3:::${BucketName}"
+                Condition:
+                  StringLike:
+                    "s3:prefix":
+                      - "models/*"
+                      - "datasets/*"
+
+  PromoteRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: carprice-promote
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If [MakeProvider, !Ref GitHubOidcProvider, !Ref ExistingOidcProviderArn]
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                "token.actions.githubusercontent.com:aud": sts.amazonaws.com
+                "token.actions.githubusercontent.com:sub": !Sub "repo:${GitHubOwner}/${GitHubRepo}:environment:production"
+      Policies:
+        - PolicyName: publish-models
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                Resource:
+                  - !Sub "arn:aws:s3:::${BucketName}/models/*"
+                  - !Sub "arn:aws:s3:::${BucketName}/datasets/*"
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !Sub "arn:aws:s3:::${BucketName}"
+                Condition:
+                  StringLike:
+                    "s3:prefix":
+                      - "models/*"
+                      - "datasets/*"
+
+Outputs:
+  RetrainReadRoleArn:
+    Description: Repository variable AWS_RETRAIN_ROLE_ARN (environment `retrain`).
+    Value: !GetAtt RetrainReadRole.Arn
+  PromoteRoleArn:
+    Description: Repository variable AWS_PROMOTE_ROLE_ARN (environment `production`).
+    Value: !GetAtt PromoteRole.Arn

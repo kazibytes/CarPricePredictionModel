@@ -132,6 +132,13 @@ It checks health, `/meta`, a prediction, input validation, feedback (stored once
 refused) and that `/admin` is closed without the token. Then open the Supabase table editor: one row in
 `raw_requests` and one in `feedback`. Delete the test rows afterwards (SQL editor, as the `postgres` role).
 
+### 8b. Check how the service sees visitors (abuse protection) 🔑
+```bash
+curl -H "X-Admin-Token: <ADMIN_TOKEN>" https://<service>.onrender.com/admin/whoami
+```
+`client_key` must be **your own public IP**. If it is a shared address instead, adjust `TRUSTED_PROXY_HOPS`
+(`docs/hardening.md`) before sharing the site: otherwise all visitors would share one rate-limit budget.
+
 ## 9. Keep-alive
 Free Render services sleep after ~15 minutes without traffic; the next request waits about a minute while
 the container boots and re-downloads the model. In GitHub: *Settings → Secrets and variables → Actions →

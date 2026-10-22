@@ -164,14 +164,20 @@ Design change vs the original sketch: **new listings** (same label meaning) are 
 
 **Exit:** a drift alert can be triggered on purpose in a test and reaches you — verified with simulated traffic and a fake GitHub API; real delivery pending.
 
-## Phase 10 — Hardening  _(ongoing, first pass 3–4 days)_
+## Phase 10 — Hardening  _(ongoing, first pass 3–4 days)_ — 🟡 PART 1 DONE: abuse protection (`docs/hardening.md`)
 
-- [ ] Privacy: no PII; `client_id` random per browser; privacy note on the site; retention policy for `raw_requests`.
-- [ ] Abuse: rate limits, request-size limits, bot protection for `/feedback`.
-- [ ] Backups: Supabase backups checked; S3 versioning on.
-- [ ] Load test `/predict` (a few hundred RPS burst isn't needed — verify Render instance memory/latency).
-- [ ] Runbook `docs/RUNBOOK.md`: deploy, rollback, rotate keys, retrain manually, restore.
-- [ ] Security review pass (secrets, admin auth, CORS, dependency audit).
+- [x] **Rate limiting** per client address (token buckets, before the body is parsed) on `/predict`, `/feedback`, `/meta`, `/admin/*`; a second key on `client_id`; a whole-instance ceiling; `429` + `Retry-After`, readable by the web app; `/health` and CORS preflights exempt.
+- [x] **Address resolution behind a proxy** that cannot be spoofed (`TRUSTED_PROXY_HOPS`, rightmost trusted entry, IPv6 /64 grouping) and `GET /admin/whoami` to verify it after deploying.
+- [x] Request body limit (declared and chunked), security response headers, no `Server:` header.
+- [x] Feedback integrity: must match the estimating client's id, not older than 90 days, one per estimate; admin token cannot be brute-forced.
+- [x] Verified over real HTTP against the real model; mutation-checked tests; friendly messages in the web app.
+- [ ] 🔑 After deploying: check `/admin/whoami` (Render's real proxy chain was not verifiable here).
+- [ ] Privacy review and retention policy for `raw_requests` (e.g. 12 months, keep rows that have feedback); privacy note on the site is in place.
+- [ ] Backups: confirm Supabase backups and S3 versioning; test one restore.
+- [ ] Load test `/predict` on the real Render instance (memory ~200 MB measured locally; latency p95 target < 300 ms).
+- [ ] `docs/RUNBOOK.md`: deploy, roll back, rotate keys, retrain by hand, restore.
+- [ ] Security review pass: secrets, `pip`/`npm` dependency audit, Content-Security-Policy once the domains are final, GitHub Actions pinned to commit SHAs.
+- [ ] Optional: CDN/WAF (Cloudflare) in front for real DDoS protection; a CAPTCHA on feedback if junk appears; shared (Redis/DB) limiter state before running more than one instance.
 
 ## Phase 11 — Android app  _(after web is stable)_
 
@@ -196,7 +202,7 @@ quarterly re-run model-family benchmark (Phase 3) — a new architecture may bea
 
 | If you're at… | Next action |
 |---------------|-------------|
-| Phases 1–9 built | **Finish the account-side setup (`docs/deploy.md`, `docs/retraining.md`, `docs/monitoring.md`), then Phase 10: hardening (rate limiting first)** |
+| Phases 1–9 built, Phase 10 part 1 done | **Finish the account-side setup (`docs/deploy.md`, `docs/retraining.md`, `docs/monitoring.md`); then the rest of Phase 10: runbook, backups restore test, load test, privacy/retention, security review** |
 | Clean data exists | Phase 3 baseline 0, then CatBoost |
 | Winner chosen | Phase 4 `carprice.predict` + API schema |
 | API local-green | Phase 5 Supabase migrations → Phase 6 deploy |

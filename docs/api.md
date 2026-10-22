@@ -79,7 +79,12 @@ baked in: set `MODEL_S3_BUCKET` (+ AWS read-only keys) to download it at startup
 environment (no Docker installed); the dependency set was verified with an equivalent clean
 `uv sync --no-default-groups --group api` environment._
 
+## Limits and refusals (Phase 10, `docs/hardening.md`)
+`429` + `Retry-After` when an address (or `client_id`) is too fast; `413` for bodies over 16 KB; `403` for
+feedback on an estimate another client made; `410` for feedback on an estimate older than 90 days.
+`GET /admin/whoami` shows how the service resolves the caller's address (use it to verify `TRUSTED_PROXY_HOPS`);
+`/admin/stats` now includes `rate_limited` counts. `/health` is never limited.
+
 ## Not yet in place (later phases)
-Rate limiting / bot protection (Phase 6/10), S3 model pointer polling
-(Phase 8). The legacy `api/` folder (PyCharm scratch files and the old classifier contract that asked
+A bot challenge on the feedback form. The legacy `api/` folder (PyCharm scratch files and the old classifier contract that asked
 users for the price) is superseded by `service/` and can be deleted.

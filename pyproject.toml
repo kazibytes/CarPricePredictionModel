@@ -27,6 +27,9 @@ dev = [
     "pytest>=8.3.0",
     "ruff>=0.8.0",
 ]
+monitor = [
+    "pyarrow>=18.0.0",
+]
 tf = [
     "tensorflow>=2.21.0",
 ]
@@ -64,6 +67,8 @@ extend-immutable-calls = ["fastapi.Depends", "fastapi.Header"]
 "training/make_model_card.py" = ["E501"]  # prose template
 "training/retrain/*.py" = ["E501"]  # report templates and SQL
 "training/run_retrain.py" = ["E501"]  # CLI help text
+"training/monitor/*.py" = ["E501"]  # report templates
+"training/run_monitor.py" = ["E501"]  # CLI help text
 
 [tool.uv]
 default-groups = ["dev", "api"]

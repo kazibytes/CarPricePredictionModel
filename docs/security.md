@@ -60,7 +60,7 @@ No vulnerable dependency, committed secret or exposed credential was found.
   safeguard against a bad model.
 - **Free plans.** No SLA, no guaranteed backups (see the runbook), the instance sleeps; GitHub Actions keep it awake.
 - **Scraped data.** Terms of use of the source site are your decision (`docs/retraining.md`).
-- **The CSP allows inline styles** (`style-src 'unsafe-inline'`) because the UI sets a few style attributes; it blocks scripts, which is the point.
+- **The CSP is strict** (`style-src 'self'`, no `unsafe-inline`; verified on the deployed site). A future UI change that adds inline styles will be blocked by the browser: put styles in the stylesheet.
 - **Pinned SHAs go stale** unless Dependabot PRs are merged. Merging them is part of the weekly routine.
 
 ## 🔑 Only you can do these

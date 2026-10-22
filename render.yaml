@@ -36,7 +36,8 @@ services:
         sync: false # e.g. https://your-app.vercel.app
       - key: PRICE_ROUNDING_PKR
         value: "5000"
-      # abuse protection (docs/hardening.md). 1 = one reverse proxy appends to X-Forwarded-For. VERIFY
-      # after the first deploy with GET /admin/whoami: client_key must be your own public address.
+      # abuse protection (docs/hardening.md). 3 = Render's chain as measured with GET /admin/whoami on
+      # 2026-10-22 (client, Cloudflare edge, Render router each append). Re-verify after platform changes:
+      # client_key must be your own public address.
       - key: TRUSTED_PROXY_HOPS
-        value: "1"
+        value: "3"

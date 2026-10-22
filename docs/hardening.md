@@ -42,8 +42,8 @@ header is missing, too short or malformed. A client that adds fake addresses to 
 rotate through it. Addresses are used in memory only; logs carry a salted short hash.
 
 - Locally and in tests `TRUSTED_PROXY_HOPS=0`: only the TCP peer counts and the header is ignored.
-- On Render `render.yaml` sets `1`. **Verify it after the first deploy** — I could not check Render's actual
-  proxy chain from here. Call, from your own machine:
+- On Render `render.yaml` sets `3`: measured on the first deploy, `X-Forwarded-For` was `<client>, <Cloudflare edge>,
+  <Render internal>` (1 left the shared internal address as the key). Re-verify after platform changes. Call, from your own machine:
   ```bash
   curl -H "X-Admin-Token: <ADMIN_TOKEN>" https://<service>.onrender.com/admin/whoami
   ```

@@ -183,7 +183,7 @@ Design change vs the original sketch: **new listings** (same label meaning) are 
 - [ ] Security review pass: secrets, `pip`/`npm` dependency audit, Content-Security-Policy once the domains are final, GitHub Actions pinned to commit SHAs.
 - [ ] Optional: CDN/WAF (Cloudflare) in front for real DDoS protection; a CAPTCHA on feedback if junk appears; shared (Redis/DB) limiter state before running more than one instance.
 
-## Phase 11 — Android app  _(after web is stable)_
+## Phase 11 — Android app  _(after web is stable)_ — 📝 PLANNED (`docs/android.md`); the web app and API are deployed and verified
 
 - [ ] Jetpack Compose client over the same API (`/meta`, `/predict`, `/feedback`); reuse OpenAPI to generate the client.
 - [ ] Offline-tolerant feedback queue; Play internal testing track.

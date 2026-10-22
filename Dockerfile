@@ -22,6 +22,8 @@ RUN apt-get update \
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
 COPY service ./service
+# the project is installed in editable mode, so the venv points at /app/src: it must exist here too
+COPY src ./src
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \

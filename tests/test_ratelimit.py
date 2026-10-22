@@ -195,6 +195,16 @@ def test_limits_can_be_set_from_the_environment():
     assert Settings.from_env({}).rate_limits == RateLimits() and Settings().trusted_proxy_hops == 0
 
 
+def test_a_short_admin_token_stops_the_service_from_starting():
+    with pytest.raises(ValueError, match="at least 24 characters"):
+        Settings.from_env({"ADMIN_TOKEN": "letmein"})
+    assert Settings.from_env({"ADMIN_TOKEN": "x" * 24}).admin_token == "x" * 24
+    assert (
+        Settings.from_env({}).admin_token is None
+        and Settings.from_env({"ADMIN_TOKEN": ""}).admin_token is None
+    )
+
+
 @pytest.mark.parametrize("value", ["false", "0", "no", "OFF"])
 def test_rate_limiting_can_be_switched_off(value):
     assert Settings.from_env({"RATE_LIMIT_ENABLED": value}).rate_limits.enabled is False

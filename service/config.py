@@ -10,6 +10,7 @@ from pathlib import Path
 from service.ratelimit import Rule
 
 REPO = Path(__file__).resolve().parents[1]
+MIN_ADMIN_TOKEN_LENGTH = 24
 DEFAULT_MODEL = REPO / "artifacts" / "models" / "v1.0.0" / "model.json.gz"
 
 
@@ -97,6 +98,12 @@ class Settings:
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> Settings:
         env = os.environ if env is None else env
+        token = env.get("ADMIN_TOKEN") or None
+        if token is not None and len(token) < MIN_ADMIN_TOKEN_LENGTH:
+            raise ValueError(
+                f"ADMIN_TOKEN must be at least {MIN_ADMIN_TOKEN_LENGTH} characters of random data "
+                "(Render's generated value is fine); a short token can be guessed"
+            )
         origins = tuple(o.strip() for o in env.get("CORS_ORIGINS", "").split(",") if o.strip())
         return cls(
             model_path=Path(env.get("MODEL_PATH", str(DEFAULT_MODEL))),
@@ -110,7 +117,7 @@ class Settings:
             store=env.get("STORE", "memory"),
             store_dir=Path(env.get("STORE_DIR", str(REPO / "data" / "service"))),
             database_url=env.get("DATABASE_URL") or None,
-            admin_token=env.get("ADMIN_TOKEN") or None,
+            admin_token=token,
             cors_origins=origins,
             price_rounding_pkr=int(env.get("PRICE_ROUNDING_PKR", "5000")),
             rate_limits=RateLimits.from_env(env),

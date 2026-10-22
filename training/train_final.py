@@ -198,13 +198,13 @@ def main() -> None:
     out = ARTIFACTS / "models" / args.version
     out.mkdir(parents=True, exist_ok=True)
     predictor.metadata["metrics"] = {"golden_point": point, "interval": interval}
-    predictor.save(out / "model.joblib")
+    predictor.save(out / "model.json.gz")
     (out / "metrics.json").write_text(json.dumps(predictor.metadata, indent=2, default=str))
     table.to_csv(out / "interval_coverage_by_segment.csv", index=False)
     segment_report(golden, pred["price_mid"]).to_csv(out / "point_by_segment.csv", index=False)
-    digest = hashlib.sha256((out / "model.joblib").read_bytes()).hexdigest()
+    digest = hashlib.sha256((out / "model.json.gz").read_bytes()).hexdigest()
     (out / "model.sha256").write_text(digest)
-    print(f"saved {out / 'model.joblib'}  sha256={digest[:16]}...")
+    print(f"saved {out / 'model.json.gz'}  sha256={digest[:16]}...")
 
 
 def print_block(title: str, values: dict) -> None:

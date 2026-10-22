@@ -1,16 +1,20 @@
 """The shipped model: encoder + LightGBM boosters + conformal offset in one file.
 
 `PricePredictor` is the only inference path; the API and the retraining gate both use it.
-The file stores boosters as LightGBM model strings (not pickled objects), so it survives
-Python upgrades and only depends on the lightgbm version.
+
+File format 2 is gzip-compressed JSON (boosters as LightGBM model strings). It deliberately
+contains no pickle: the API downloads this file from S3 at startup, and unpickling a file
+fetched over the network would let anyone who can write the bucket run code in the service.
+Format 1 (joblib) is rejected on load; convert old files with `training/convert_model.py`.
 """
 
 from __future__ import annotations
 
+import gzip
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import joblib
 import lightgbm as lgb
 import numpy as np
 import pandas as pd
@@ -18,7 +22,7 @@ import pandas as pd
 from carprice.encoding import RARE, Encoder
 from carprice.schema import CarInput, to_frame
 
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 CURRENCY = "PKR"
 
 
@@ -79,22 +83,30 @@ class PricePredictor:
             "warnings": self.warnings_for(car),
         }
 
+    def to_state(self) -> dict:
+        return {
+            "format": FORMAT_VERSION,
+            "encoder": self.encoder.to_dict(),
+            "boosters": {k: b.model_to_string() for k, b in self.boosters.items()},
+            "conformal_offset": self.conformal_offset,
+            "metadata": self.metadata,
+        }
+
     def save(self, path: str | Path) -> None:
-        joblib.dump(
-            {
-                "format": FORMAT_VERSION,
-                "encoder": self.encoder.to_dict(),
-                "boosters": {k: b.model_to_string() for k, b in self.boosters.items()},
-                "conformal_offset": self.conformal_offset,
-                "metadata": self.metadata,
-            },
-            path,
-            compress=3,
-        )
+        payload = json.dumps(self.to_state(), default=_json_default, separators=(",", ":"))
+        with gzip.open(path, "wt", encoding="utf-8", compresslevel=6) as handle:
+            handle.write(payload)
 
     @classmethod
     def load(cls, path: str | Path) -> PricePredictor:
-        state = joblib.load(path)
+        try:
+            with gzip.open(path, "rt", encoding="utf-8") as handle:
+                state = json.load(handle)
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError(
+                f"{path} is not a format-{FORMAT_VERSION} model file (old joblib files must be "
+                "converted with training/convert_model.py)"
+            ) from exc
         if state.get("format") != FORMAT_VERSION:
             raise ValueError(f"unsupported model file format: {state.get('format')}")
         return cls(
@@ -103,3 +115,12 @@ class PricePredictor:
             conformal_offset=state["conformal_offset"],
             metadata=state["metadata"],
         )
+
+
+def _json_default(value):
+    """numpy scalars/arrays and anything else non-native in the metadata."""
+    if hasattr(value, "item"):
+        return value.item()
+    if hasattr(value, "tolist"):
+        return value.tolist()
+    return str(value)

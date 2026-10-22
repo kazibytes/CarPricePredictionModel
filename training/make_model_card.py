@@ -118,7 +118,7 @@ def main() -> None:
         }
     )
 
-    predictor = PricePredictor.load(out / "model.joblib")
+    predictor = PricePredictor.load(out / "model.json.gz")
     checks = run_all(predictor, load_train_pool())
     sanity = "\n".join(f"- {'✅' if c.passed else '❌'} **{c.name}** — {c.detail}" for c in checks)
 

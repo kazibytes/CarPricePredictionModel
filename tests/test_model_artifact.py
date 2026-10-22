@@ -9,7 +9,7 @@ from carprice.predictor import PricePredictor
 from carprice.sanity import run_all
 
 REPO = Path(__file__).resolve().parents[1]
-MODEL = REPO / "artifacts" / "models" / "v1.0.0" / "model.joblib"
+MODEL = REPO / "artifacts" / "models" / "v1.0.0" / "model.json.gz"
 TRAIN = REPO / "data" / "train_pool.parquet"
 
 pytestmark = pytest.mark.skipif(not MODEL.exists(), reason="no trained model artifact")

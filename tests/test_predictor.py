@@ -32,7 +32,7 @@ def test_band_is_ordered_and_positive(predictor):
 
 
 def test_save_load_roundtrip_is_identical(predictor, tmp_path):
-    path = tmp_path / "model.joblib"
+    path = tmp_path / "model.json.gz"
     predictor.save(path)
     loaded = PricePredictor.load(path)
     frame = training_frame(100)
@@ -41,12 +41,39 @@ def test_save_load_roundtrip_is_identical(predictor, tmp_path):
 
 
 def test_load_rejects_unknown_format(tmp_path):
-    import joblib
+    import gzip
+    import json
 
-    path = tmp_path / "bad.joblib"
-    joblib.dump({"format": 999}, path)
+    path = tmp_path / "bad.json.gz"
+    with gzip.open(path, "wt", encoding="utf-8") as handle:
+        json.dump({"format": 999}, handle)
     with pytest.raises(ValueError, match="unsupported"):
         PricePredictor.load(path)
+
+
+def test_load_refuses_pickle_files(tmp_path):
+    """A joblib/pickle file must never be unpickled by the loader."""
+    import pickle
+
+    class Boom:
+        def __reduce__(self):
+            return (pytest.fail, ("pickle payload was executed",))
+
+    path = tmp_path / "evil.joblib"
+    path.write_bytes(pickle.dumps(Boom()))
+    with pytest.raises(ValueError, match="not a format-2"):
+        PricePredictor.load(path)
+
+
+def test_saved_file_is_plain_gzip_json(predictor, tmp_path):
+    import gzip
+    import json
+
+    path = tmp_path / "model.json.gz"
+    predictor.save(path)
+    with gzip.open(path, "rt", encoding="utf-8") as handle:
+        state = json.load(handle)
+    assert state["format"] == 2 and set(state["boosters"]) == {"mid", "low", "high"}
 
 
 def test_predict_one_contract(predictor):

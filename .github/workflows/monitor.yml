@@ -1,0 +1,44 @@
+name: Monitor
+
+# Daily: read last week's live traffic and feedback from the database, compare with the model's
+# training data and with the previous weeks, store the metrics, publish a report, and open (or close)
+# a GitHub issue for every metric at alert level. Details: docs/monitoring.md
+on:
+  schedule:
+    - cron: "30 6 * * *" # 06:30 UTC (11:30 in Pakistan)
+  workflow_dispatch:
+
+concurrency:
+  group: monitor
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write # open/comment/close alert issues
+  id-token: write # OIDC: short-lived read-only AWS credentials
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: retrain # holds the read-only AWS role and the carprice_trainer database secret
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_RETRAIN_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - run: uv sync --group api --group monitor
+      - env:
+          S3_BUCKET: ${{ vars.S3_BUCKET }}
+          DATABASE_URL: ${{ secrets.TRAINER_DATABASE_URL }}
+          API_URL: ${{ vars.API_URL }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: uv run --group api --group monitor python training/run_monitor.py run --github-issues --out artifacts/monitor/run
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: monitor-report
+          path: artifacts/monitor/run
+          retention-days: 30

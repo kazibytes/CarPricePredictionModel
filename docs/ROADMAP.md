@@ -152,13 +152,17 @@ Design change vs the original sketch: **new listings** (same label meaning) are 
 
 **Exit:** a manual-dispatch run produces a candidate, a gate report, an approval, a live swap, and a verified rollback — each piece verified separately here; the full chain in GitHub is pending.
 
-## Phase 9 — Monitoring & drift  _(3–4 days)_
+## Phase 9 — Monitoring & drift  _(3–4 days)_ — ✅ BUILT & TESTED (`src/carprice/monitoring.py`, `training/monitor/`, `docs/monitoring.md`); 🔑 migration + first run pending
 
-- [ ] Weekly job computes: input drift (PSI per feature vs training snapshot), prediction distribution shift, unknown-category rate, rolling error on `sale_confirmed/user_estimate` feedback, request volume, p95 latency.
-- [ ] Write results to a `metrics` table; simple dashboard (Supabase SQL view or small page behind `/admin/stats`).
-- [ ] Alerts (GitHub issue or email) on: drift > threshold, error spike, API down, S3/AWS spend anomaly.
+- [x] Daily job (`monitor.yml`): last 7 days vs the previous 28 days of live traffic and vs the training data — PSI per feature (model year, mileage, engine, make, fuel, transmission, assembly, city, registered), prediction-distribution PSI and median shift, **unknown make/model rate**, request volume, **p50/p95 latency** (new `raw_requests.latency_ms`), feedback error and bias (listing price / estimate / confirmed-sale ratio), `/health` probe and served-vs-pointer version.
+- [x] Metrics stored in `monitoring_metrics` (+ `monitoring_latest` view); report as workflow summary and a self-contained HTML artifact with sparklines.
+- [x] **Alerts** = one GitHub issue per alerting metric (opened, commented while it persists, closed on recovery); only `alert` status pages, `warn` is report-only. One drift event → one issue.
+- [x] Too little data is `insufficient`, never a made-up number; comparison with training warns but never alerts (users' questions are not a sample of listings).
+- [x] Dry run on the real champion and real cars: normal week ok, injected drift → exactly two alerts.
+- [ ] 🔑 Apply migration `20261101000000_monitoring.sql`, redeploy the API (records latency), set `API_URL`, run the workflow once (`docs/monitoring.md`).
+- [ ] Not covered: error-rate (failed requests are not logged), continuous uptime record, per-segment accuracy from feedback, a pager. Spend anomalies stay with AWS Budgets.
 
-**Exit:** a drift alert can be triggered on purpose in a test and reaches you.
+**Exit:** a drift alert can be triggered on purpose in a test and reaches you — verified with simulated traffic and a fake GitHub API; real delivery pending.
 
 ## Phase 10 — Hardening  _(ongoing, first pass 3–4 days)_
 
@@ -192,7 +196,7 @@ quarterly re-run model-family benchmark (Phase 3) — a new architecture may bea
 
 | If you're at… | Next action |
 |---------------|-------------|
-| Phases 1–8 built | **Finish `docs/deploy.md` and `docs/retraining.md` setup, then Phase 9: monitoring and drift** |
+| Phases 1–9 built | **Finish the account-side setup (`docs/deploy.md`, `docs/retraining.md`, `docs/monitoring.md`), then Phase 10: hardening (rate limiting first)** |
 | Clean data exists | Phase 3 baseline 0, then CatBoost |
 | Winner chosen | Phase 4 `carprice.predict` + API schema |
 | API local-green | Phase 5 Supabase migrations → Phase 6 deploy |

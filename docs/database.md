@@ -12,6 +12,7 @@ Schema lives in `supabase/migrations/` (applied in filename order). The API talk
 | `training_runs` | pipeline | One row per retraining attempt (trigger, outcome, snapshot hash, git sha, report URI). |
 | `training_run_rows` | pipeline | Which feedback each run consumed. "New data" = accepted feedback not in a *succeeded* run — no timestamp watermarks, so a failed run neither skips nor double-counts rows. |
 | `model_versions` | pipeline | Registry. Exactly one `champion` is allowed (partial unique index) and it must carry `approved_at`. |
+| `monitoring_metrics` | monitoring job | one row per metric per run (value, status ok/warn/alert/insufficient/info, details); view `monitoring_latest` = newest value of each (Phase 9, migration `20261101000000_monitoring.sql`, which also adds `raw_requests.latency_ms`) |
 | views `feedback_quarantine`, `training_candidates` | – | Review queue and the retrain trigger's count. `security_invoker`, so they obey the caller's grants. |
 
 ## Security model
@@ -29,8 +30,8 @@ Schema lives in `supabase/migrations/` (applied in filename order). The API talk
 
 ## One-time setup on Supabase
 1. Create a project (free tier). Region close to your Render region.
-2. Apply the migrations — either `supabase link --project-ref <ref>` then `supabase db push`
-   (run `supabase init` first if the repo has no `supabase/config.toml`), or paste the three files
+2. Apply the migrations (four files, in order) — either `supabase link --project-ref <ref>` then `supabase db push`
+   (run `supabase init` first if the repo has no `supabase/config.toml`), or paste the files
    into the SQL editor in order.
 3. In the SQL editor set passwords for the two roles (generate long random ones; keep them out of git):
    ```sql

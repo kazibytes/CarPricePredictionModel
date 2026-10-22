@@ -10,7 +10,8 @@ uv run uvicorn service.main:app --reload          # local, reads .env-style vari
 | Variable | Default | Meaning |
 |----------|---------|---------|
 | `MODEL_PATH` | `artifacts/models/v1.0.0/model.joblib` | Packaged model file. |
-| `STORE` | `memory` | `memory` or `jsonl` (writes `STORE_DIR/*.jsonl`). Supabase arrives in Phase 5. |
+| `STORE` | `memory` | `memory`, `jsonl` (writes `STORE_DIR/*.jsonl`) or `supabase` (needs `DATABASE_URL`; see `docs/database.md`). |
+| `DATABASE_URL` | unset | Postgres connection string of the `carprice_api` role (Supabase pooler, port 6543). |
 | `ADMIN_TOKEN` | unset | Enables `/admin/*`; sent as the `X-Admin-Token` header. Unset → those routes return 404. |
 | `CORS_ORIGINS` | none | Comma-separated allowed browser origins (e.g. the Vercel URL). |
 | `PRICE_ROUNDING_PKR` | `5000` | Displayed prices are rounded to this step (low ↓, high ↑). |
@@ -55,7 +56,7 @@ input, `503` while the model is not loaded.
 ```
 `label_type` ∈ `sale_confirmed` (price it sold for), `user_estimate` (what you think it is worth),
 `listing_ask` (price you list it at). `201 {"feedback_id": "fb_…", "status": "pending"}`; `404` for an
-unknown `request_id`; `409` if that request already has feedback. The server stores the ratio to the
+unknown `request_id`; `409` if that request already has feedback; `503` if storage is down. The server stores the ratio to the
 prediction; the retraining pipeline (Phase 8) validates and quarantines rows before use.
 
 ## Admin (`X-Admin-Token`)
@@ -75,6 +76,6 @@ environment (no Docker installed); the dependency set was verified with an equiv
 `uv sync --no-default-groups --group api` environment._
 
 ## Not yet in place (later phases)
-Supabase persistence (Phase 5), rate limiting / bot protection (Phase 6/10), S3 model pointer polling
+Rate limiting / bot protection (Phase 6/10), S3 model pointer polling
 (Phase 8). The legacy `api/` folder (PyCharm scratch files and the old classifier contract that asked
 users for the price) is superseded by `service/` and can be deleted.

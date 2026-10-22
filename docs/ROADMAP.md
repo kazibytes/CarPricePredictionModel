@@ -94,19 +94,20 @@ Target: `y = log(price)`. Metrics (report all, on CV and golden set): **MdAPE**,
 
 **Exit:** all endpoints verified against the real model in a clean runtime-only environment; tests green; OpenAPI generated. `docker build` is verified by the new CI job on first push (not run locally).
 
-## Phase 5 — Supabase schema  _(1–2 days)_
+## Phase 5 — Supabase schema  _(1–2 days)_ — ✅ DONE (code verified on embedded PostgreSQL 16; **not yet applied to a real Supabase project** — see `docs/database.md`)
 
 Use SQL migrations in `supabase/migrations/` (not click-ops).
 
-- [ ] `raw_requests(id, request_id, client_id, features jsonb, prediction, range_low, range_high, model_version, created_at)`
-- [ ] `feedback(id, request_id → raw_requests, label_type {sale_confirmed|user_estimate|listing_ask}, price_pkr, notes, created_at, status {pending|accepted|quarantined|rejected}, reason_code, trust_score)`
-- [ ] `quarantine` view/table reasons; `training_run_rows(run_id, feedback_id)` for idempotent consumption.
-- [ ] `model_versions(version, status {candidate|champion|archived|rejected}, s3_uri, data_snapshot_hash, git_sha, metrics jsonb, created_at, approved_by)`
-- [ ] `training_runs(id, trigger, started_at, finished_at, outcome, report_uri)`
-- [ ] RLS on: API uses a server-side key only; browser never talks to Supabase directly.
-- [ ] Async logging in API (background task, never blocks or fails `/predict`).
+- [x] `raw_requests` — one row per prediction (`features jsonb`, unrounded estimate + P10/P90, `model_version`); format and band constraints.
+- [x] `feedback` — `request_id` UNIQUE + FK (one feedback per request, enforced by the database), `label_type`, `price_pkr` bounds, `status` (pending/accepted/quarantined/rejected), `reason_code`, `trust_score`.
+- [x] Views `feedback_quarantine` and `training_candidates` (accepted, not yet consumed by a *succeeded* run); `training_run_rows(run_id, feedback_id)` for idempotent consumption.
+- [x] `model_versions` — registry; a partial unique index allows exactly one `champion`, and a champion must be approved.
+- [x] `training_runs` — trigger, outcome, snapshot hash, git sha, report URI.
+- [x] RLS on every table with no policy for `anon`/`authenticated` (public keys read nothing). Least-privilege roles `carprice_api` (insert/select only) and `carprice_trainer` (column-limited feedback review, run log, registry), each tested.
+- [x] `SupabaseStore` (`service/store_supabase.py`): pooled psycopg, pgbouncer-safe, duplicate feedback → 409, store outage → 503 on `/feedback`/`/admin/stats` while `/predict` keeps serving.
+- [x] Async logging in API (background task, never blocks or fails `/predict`) — Phase 4, now persisted.
 
-**Exit:** migrations apply on a clean project; `/predict` + `/feedback` write rows end-to-end locally.
+**Exit:** migrations apply on a clean PostgreSQL with Supabase's roles; `/predict` + `/feedback` write rows end-to-end (tests). Remaining manual step: create the Supabase project, run the migrations, set the two role passwords, set `STORE=supabase` + `DATABASE_URL` (`docs/database.md`).
 
 ## Phase 6 — Infrastructure & first deploy  _(2–3 days)_
 
@@ -191,7 +192,7 @@ quarterly re-run model-family benchmark (Phase 3) — a new architecture may bea
 
 | If you're at… | Next action |
 |---------------|-------------|
-| Phases 1–4 done | **Phase 5: Supabase migrations + a `SupabaseStore` implementing `service/store.py::Store`** |
+| Phases 1–5 done | **Phase 6: AWS budget alarm + S3 bucket + Render deploy; then model download from S3 at startup** |
 | Clean data exists | Phase 3 baseline 0, then CatBoost |
 | Winner chosen | Phase 4 `carprice.predict` + API schema |
 | API local-green | Phase 5 Supabase migrations → Phase 6 deploy |

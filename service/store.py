@@ -95,9 +95,15 @@ class JsonlStore(MemoryStore):
             self._append(self._fb_file, record)
 
 
-def make_store(kind: str, directory: Path) -> Store:
+def make_store(kind: str, directory: Path, dsn: str | None = None) -> Store:
     if kind == "memory":
         return MemoryStore()
     if kind == "jsonl":
         return JsonlStore(directory)
-    raise ValueError(f"unknown STORE '{kind}' (expected 'memory' or 'jsonl')")
+    if kind in ("supabase", "postgres"):
+        if not dsn:
+            raise ValueError("STORE=supabase requires DATABASE_URL")
+        from service.store_supabase import SupabaseStore  # imported lazily: needs psycopg
+
+        return SupabaseStore(dsn)
+    raise ValueError(f"unknown STORE '{kind}' (expected memory, jsonl or supabase)")

@@ -33,6 +33,7 @@ from service.store import DuplicateFeedback, Store, make_store
 
 log = logging.getLogger("carprice.api")
 API_VERSION = "0.1.0"
+UNAVAILABLE = "Storage is temporarily unavailable; please retry shortly."
 
 
 class ModelHolder:
@@ -99,7 +100,7 @@ def create_app(
 ) -> FastAPI:
     settings = settings or Settings.from_env()
     holder = ModelHolder(predictor)
-    store = store or make_store(settings.store, settings.store_dir)
+    store = store or make_store(settings.store, settings.store_dir, settings.database_url)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -110,6 +111,9 @@ def create_app(
             except Exception:  # noqa: BLE001
                 log.exception("could not load model from %s", settings.model_path)
         yield
+        close = getattr(store, "close", None)
+        if close:
+            close()
 
     app = FastAPI(
         title="Car Price Estimator",
@@ -209,7 +213,11 @@ def create_app(
 
     @app.post("/feedback", response_model=FeedbackResponse, status_code=201, tags=["public"])
     def feedback(body: FeedbackRequest):
-        prediction = store.get_prediction(body.request_id)
+        try:
+            prediction = store.get_prediction(body.request_id)
+        except Exception:
+            log.exception("store unavailable while reading prediction %s", body.request_id)
+            raise HTTPException(status_code=503, detail=UNAVAILABLE) from None
         if prediction is None:
             raise HTTPException(status_code=404, detail="Unknown request_id.")
         feedback_id = "fb_" + uuid.uuid4().hex[:16]
@@ -232,15 +240,23 @@ def create_app(
             raise HTTPException(
                 status_code=409, detail="Feedback was already submitted for this request."
             ) from None
+        except Exception:
+            log.exception("store unavailable while saving feedback for %s", body.request_id)
+            raise HTTPException(status_code=503, detail=UNAVAILABLE) from None
         return FeedbackResponse(feedback_id=feedback_id)
 
     @app.get("/admin/stats", response_model=AdminStats, tags=["admin"])
     def admin_stats(_: None = Depends(require_admin)):
         model = holder.get()
+        try:
+            counts = store.stats()
+        except Exception:
+            log.exception("store unavailable while reading stats")
+            raise HTTPException(status_code=503, detail=UNAVAILABLE) from None
         return AdminStats(
             model_version=model.version if model else None,
             model_loaded=model is not None,
-            **store.stats(),
+            **counts,
         )
 
     @app.post("/admin/reload-model", response_model=ReloadResponse, tags=["admin"])

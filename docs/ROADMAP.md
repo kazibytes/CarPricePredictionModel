@@ -57,7 +57,7 @@ Goal: a trustworthy `clean_base.parquet` + a frozen **golden test set**.
 
 **Exit:** `train_pool.parquet` + `golden_test.parquet` exist, reproducible from `uv run python training/prepare_data.py`, cleaning report in `data/cleaning_report.json`. ✅
 
-## Phase 3 — Model development  _(1–2 weeks, the quality phase)_
+## Phase 3 — Model development  _(1–2 weeks, the quality phase)_ — ✅ DONE except TF refit + ensemble (optional, later)
 
 Target: `y = log(price)`. Metrics (report all, on CV and golden set): **MdAPE**, MAPE, **% within ±10% / ±20%**, RMSE on log price, plus per-segment (make, price band, age band).
 
@@ -72,11 +72,11 @@ Target: `y = log(price)`. Metrics (report all, on CV and golden set): **MdAPE**,
 - [x] Blend (older, pre-re-clean numbers; `training/blend.py`, weights fit on OOF only): CV MdAPE 5.2%, golden 5.3%, within-10% 72.5%, RMSLE 0.138 — a small gain over LightGBM alone on golden.
 - [ ] Contender B: TensorFlow/Keras MLP with **embeddings** for categoricals (keeps your TF learning goal; may win as part of an ensemble).
 - [ ] Group K-fold CV (same grouping as golden split); tune with Optuna (budgeted).
-- [ ] **Uncertainty:** quantile models (P10/P50/P90) or conformal prediction → API returns `price_low / price_mid / price_high`.
-- [ ] Error analysis: worst 100 predictions, per-segment bias, rare make/model behaviour (fallback to make-level when model unseen).
-- [ ] Sanity/invariant tests: newer year ↑ price, lower mileage ↑ price, same car different city small delta.
-- [ ] Choose winner (or blend) by golden-set MdAPE + segment guardrails. Write a **model card** (data, metrics, limitations, "asking price" caveat).
-- [ ] Package as **one artifact** (preprocessing + model together, `.joblib` for sklearn/CatBoost or `.keras` + preprocessing graph). No separate `scaler.pkl`.
+- [x] **Uncertainty:** quantile models (P10/P50/P90) or conformal prediction → API returns `price_low / price_mid / price_high`.
+- [x] Error analysis: worst 100 predictions, per-segment bias, rare make/model behaviour (fallback to make-level when model unseen).
+- [x] Sanity/invariant tests (`carprice.sanity`, `training/sanity_check.py`, `tests/test_model_artifact.py`; thresholds set from measured data effects): newer year ↑ price, lower mileage ↑ price, same car different city small delta.
+- [x] Winner: tuned LightGBM (Huber) + P10/P90 quantile models with conformal calibration (golden 80% band covers 79.9%). Monotone constraints tested and rejected (cost ~0.2 pt MdAPE). Model card: `docs/model_card.md`.
+- [x] Packaged as one artifact: `artifacts/models/v1.0.0/model.joblib` (encoder + 3 LightGBM boosters + conformal offset + metadata), loaded by `carprice.predictor.PricePredictor`. No separate scaler.
 
 **Exit:** champion `v1` beats baseline 0 by a clear margin on golden set, model card written, artifact loads and predicts in a fresh process via `carprice.predict`.
 
@@ -191,7 +191,7 @@ quarterly re-run model-family benchmark (Phase 3) — a new architecture may bea
 
 | If you're at… | Next action |
 |---------------|-------------|
-| Phases 1–2 done | **Phase 3: baseline 0 (median by make/model/year), then CatBoost** |
+| Phases 1–3 done | **Phase 4: FastAPI app on top of `PricePredictor` (`/predict`, `/feedback`, `/health`, `/meta`)** |
 | Clean data exists | Phase 3 baseline 0, then CatBoost |
 | Winner chosen | Phase 4 `carprice.predict` + API schema |
 | API local-green | Phase 5 Supabase migrations → Phase 6 deploy |

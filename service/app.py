@@ -19,7 +19,7 @@ from carprice.encoding import RARE
 from carprice.predictor import PricePredictor
 from carprice.schema import Assembly, CarInput, FuelType, Transmission
 from service.config import Settings
-from service.model_source import ModelProvider, load_with_retry, make_provider
+from service.model_source import ModelProvider, S3ModelProvider, load_with_retry, make_provider
 from service.schemas import (
     AdminStats,
     FeedbackRequest,
@@ -31,6 +31,7 @@ from service.schemas import (
     ReloadResponse,
 )
 from service.store import DuplicateFeedback, Store, make_store
+from service.watcher import PointerWatcher
 
 log = logging.getLogger("carprice.api")
 API_VERSION = "0.1.0"
@@ -117,7 +118,13 @@ def create_app(
                 log.info("loaded model %s", holder.get().version)
             except Exception:  # noqa: BLE001
                 log.exception("could not load the model; /health will report 503")
+        watcher = None
+        if settings.model_poll_seconds > 0 and isinstance(provider, S3ModelProvider):
+            watcher = PointerWatcher(provider, holder, settings.model_poll_seconds)
+            watcher.start()
         yield
+        if watcher:
+            watcher.stop()
         close = getattr(store, "close", None)
         if close:
             close()

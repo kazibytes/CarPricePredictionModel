@@ -12,6 +12,7 @@ uv run uvicorn service.main:app --reload          # local, reads .env-style vari
 | `MODEL_PATH` | `artifacts/models/v1.0.0/model.json.gz` | Packaged model file (used when `MODEL_S3_BUCKET` is unset). |
 | `MODEL_S3_BUCKET` | unset | Download the model at startup from `s3://<bucket>/<prefix>latest.json` → `…/<version>/model.json.gz` (checksum-verified, cached in `MODEL_CACHE_DIR`). AWS credentials via the standard `AWS_*` variables. |
 | `MODEL_S3_PREFIX` | `models/` | Key prefix inside the bucket. |
+| `MODEL_POLL_SECONDS` | `0` (off) | With S3: re-read `latest.json` this often and swap to a new model live (promotions and rollbacks). A model that fails to load or answer a test prediction is ignored. |
 | `AWS_REGION` | unset | Region of the bucket. |
 | `STORE` | `memory` | `memory`, `jsonl` (writes `STORE_DIR/*.jsonl`) or `supabase` (needs `DATABASE_URL`; see `docs/database.md`). |
 | `DATABASE_URL` | unset | Postgres connection string of the `carprice_api` role (Supabase pooler, port 6543). |

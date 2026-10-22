@@ -18,6 +18,8 @@ services:
         sync: false
       - key: AWS_REGION
         sync: false
+      - key: MODEL_POLL_SECONDS # follow models/latest.json: promotions and rollbacks apply within minutes
+        value: "300"
       - key: AWS_ACCESS_KEY_ID
         sync: false
       - key: AWS_SECRET_ACCESS_KEY

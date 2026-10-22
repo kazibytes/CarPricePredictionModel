@@ -18,6 +18,7 @@ class Settings:
     model_s3_prefix: str = "models/"
     model_cache_dir: Path = Path(tempfile.gettempdir()) / "carprice-models"
     aws_region: str | None = None
+    model_poll_seconds: float = 0.0  # >0: follow the S3 pointer so promotions/rollbacks apply live
     model_load_attempts: int = 3
     model_load_delay_s: float = 3.0
     store: str = "memory"  # "memory" | "jsonl" | "supabase"
@@ -38,6 +39,7 @@ class Settings:
             model_cache_dir=Path(
                 env.get("MODEL_CACHE_DIR", str(Path(tempfile.gettempdir()) / "carprice-models"))
             ),
+            model_poll_seconds=float(env.get("MODEL_POLL_SECONDS", "0")),
             aws_region=env.get("AWS_REGION") or env.get("AWS_DEFAULT_REGION") or None,
             store=env.get("STORE", "memory"),
             store_dir=Path(env.get("STORE_DIR", str(REPO / "data" / "service"))),

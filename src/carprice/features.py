@@ -54,7 +54,7 @@ MISSING = "(none)"
 _TOKEN_RE = re.compile(r"[a-z0-9][a-z0-9.\-]*")
 _DISPLACEMENT_RE = re.compile(r"(?<![\d.])([0-9]\.[0-9])(?![\d.])")
 _EV_RE = re.compile(
-    r"\b(ev|electric|e-tron|taycan|ix|i3|i4|i5|i7|ix3|eqs|eqe|eqc|leaf|dolphin|atto|seal|"
+    r"\b(?:ev|electric|e-tron|taycan|ix|i3|i4|i5|i7|ix3|eqs|eqe|eqc|leaf|dolphin|atto|seal|"
     r"gigi|aria|id\.\d|bz4x|ioniq 5|ioniq 6|e-?golf|model [3sxy])\b",
     re.IGNORECASE,
 )
@@ -77,12 +77,7 @@ def token_column(token: str) -> str:
 def feature_names(version: int = 1) -> list[str]:
     if version == 1:
         return list(FEATURES)
-    return (
-        CATEGORICAL
-        + NUMERIC
-        + NUMERIC_V2_EXTRA
-        + [token_column(t) for t in title_vocab()]
-    )
+    return CATEGORICAL + NUMERIC + NUMERIC_V2_EXTRA + [token_column(t) for t in title_vocab()]
 
 
 def build_features(df: pd.DataFrame, version: int = 1) -> pd.DataFrame:
@@ -114,9 +109,9 @@ def build_features(df: pd.DataFrame, version: int = 1) -> pd.DataFrame:
             variant_text.str.extract(_DISPLACEMENT_RE)[0].astype("float64") * 1000
         ).where(lambda s: s.between(600, 8000))
         out["title_displacement"] = displacement
-        out["is_ev"] = (
-            full_text.str.contains(_EV_RE) | df["make"].isin(_EV_MAKES)
-        ).astype("float64")
+        out["is_ev"] = (full_text.str.contains(_EV_RE) | df["make"].isin(_EV_MAKES)).astype(
+            "float64"
+        )
         # engine size is not a meaningful number for EVs (listings carry placeholders)
         out.loc[out["is_ev"] == 1, "engine_capacity"] = np.nan
         out["engine_vs_title"] = out["engine_capacity"] / displacement

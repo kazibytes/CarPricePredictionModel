@@ -1,0 +1,10 @@
+{
+  "request_id": "req_0bc87a6c2d1241af",
+  "predicted_price": 5280000,
+  "price_low": 4830000,
+  "price_high": 5710000,
+  "currency": "PKR",
+  "price_basis": "asking_price",
+  "model_version": "v1.0.0",
+  "warnings": []
+}

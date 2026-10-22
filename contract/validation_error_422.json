@@ -1,0 +1,23 @@
+{
+  "status": 422,
+  "body": {
+    "detail": [
+      {
+        "type": "greater_than_equal",
+        "loc": [
+          "body",
+          "model_year"
+        ],
+        "msg": "Input should be greater than or equal to 1950"
+      },
+      {
+        "type": "greater_than_equal",
+        "loc": [
+          "body",
+          "mileage"
+        ],
+        "msg": "Input should be greater than or equal to 0"
+      }
+    ]
+  }
+}

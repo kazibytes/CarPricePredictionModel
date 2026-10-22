@@ -1,0 +1,20 @@
+{
+  "model_version": "v1.0.0",
+  "currency": "PKR",
+  "price_basis": "asking_price",
+  "nominal_range_coverage": 0.8,
+  "makes": ["Honda", "Suzuki", "Toyota"],
+  "models_by_make": {
+    "Honda": ["City", "Civic"],
+    "Suzuki": ["Alto", "Cultus", "Mehran"],
+    "Toyota": ["Corolla", "Vitz", "Yaris"]
+  },
+  "fuel_types": ["Petrol", "Diesel", "Hybrid", "Unknown"],
+  "transmissions": ["Automatic", "Manual"],
+  "assemblies": ["Local", "Imported"],
+  "cities": ["Islamabad", "Karachi", "Lahore", "Peshawar", "Rawalpindi"],
+  "registered_in": ["Islamabad", "Karachi", "Lahore", "Punjab", "Sindh"],
+  "model_year_range": [1950, 2026],
+  "mileage_max_km": 999998,
+  "engine_capacity_range_cc": [500, 8500]
+}

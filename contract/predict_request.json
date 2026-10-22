@@ -1,0 +1,15 @@
+{
+  "make": "Toyota",
+  "model_name": "Corolla",
+  "variant": "Altis Grande 1.8",
+  "model_year": 2018,
+  "mileage": 65000,
+  "engine_capacity": 1800,
+  "fuel_type": "Petrol",
+  "transmission": "Automatic",
+  "assembly": "Local",
+  "city": "Lahore",
+  "registered_in": "Lahore",
+  "color": "White",
+  "client_id": "web-0123456789abcdef"
+}

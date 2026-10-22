@@ -1,0 +1,79 @@
+"""The JSON fixtures in /contract are shared with the web front-end's tests (web/src/**/*.test.*).
+
+If the API changes shape, these tests fail here; if a fixture is edited to match, the front-end
+tests (which parse the same files) show what else has to change.
+"""
+
+import json
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from service.app import create_app
+from service.config import Settings
+from service.schemas import (
+    FeedbackRequest,
+    FeedbackResponse,
+    MetaResponse,
+    PredictRequest,
+    PredictResponse,
+)
+from service.store import MemoryStore
+
+CONTRACT = Path(__file__).resolve().parents[1] / "contract"
+
+
+def fixture(name: str) -> dict:
+    return json.loads((CONTRACT / name).read_text(encoding="utf-8"))
+
+
+@pytest.fixture
+def client(predictor):
+    app = create_app(Settings(), predictor, MemoryStore())
+    with TestClient(app) as c:
+        yield c
+
+
+@pytest.mark.parametrize(
+    ("name", "model"),
+    [
+        ("predict_request.json", PredictRequest),
+        ("predict_response.json", PredictResponse),
+        ("feedback_request.json", FeedbackRequest),
+        ("feedback_response.json", FeedbackResponse),
+        ("meta.json", MetaResponse),
+    ],
+)
+def test_fixture_matches_the_pydantic_model_exactly(name, model):
+    data = fixture(name)
+    parsed = model.model_validate(data)
+    # no extra keys in the fixture, and no required key missing from it
+    assert set(data) <= set(model.model_fields), f"unknown keys in {name}"
+    required = {k for k, f in model.model_fields.items() if f.is_required()}
+    assert required <= set(data), f"{name} lacks required keys {required - set(data)}"
+    assert parsed.model_dump(mode="json", exclude_none=True).keys() >= required
+
+
+def test_live_responses_have_exactly_the_fixture_keys(client):
+    meta = client.get("/meta").json()
+    assert set(meta) == set(fixture("meta.json"))
+
+    request = fixture("predict_request.json")
+    predicted = client.post("/predict", json=request)
+    assert predicted.status_code == 200
+    assert set(predicted.json()) == set(fixture("predict_response.json"))
+
+    feedback = fixture("feedback_request.json") | {"request_id": predicted.json()["request_id"]}
+    stored = client.post("/feedback", json=feedback)
+    assert stored.status_code == 201
+    assert set(stored.json()) == set(fixture("feedback_response.json"))
+
+
+def test_validation_errors_keep_the_shape_the_ui_parses(client):
+    recorded = fixture("validation_error_422.json")
+    bad = fixture("predict_request.json") | {"mileage": -5, "model_year": 1800}
+    response = client.post("/predict", json=bad)
+    assert response.status_code == recorded["status"] == 422
+    live = [(d["type"], d["loc"], d["msg"]) for d in response.json()["detail"]]
+    saved = [(d["type"], d["loc"], d["msg"]) for d in recorded["body"]["detail"]]
+    assert live == saved

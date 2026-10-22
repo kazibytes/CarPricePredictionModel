@@ -130,6 +130,7 @@ dev = [
     { name = "moto", extra = ["s3"] },
     { name = "pgserver" },
     { name = "pre-commit" },
+    { name = "pyarrow" },
     { name = "pytest" },
     { name = "ruff" },
 ]
@@ -165,6 +166,7 @@ dev = [
     { name = "moto", extras = ["s3"], specifier = ">=5.0" },
     { name = "pgserver", specifier = ">=0.1.4" },
     { name = "pre-commit", specifier = ">=4.0.0" },
+    { name = "pyarrow", specifier = ">=26.0.0" },
     { name = "pytest", specifier = ">=8.3.0" },
     { name = "ruff", specifier = ">=0.8.0" },
 ]

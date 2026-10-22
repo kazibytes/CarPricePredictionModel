@@ -74,10 +74,15 @@ def token_column(token: str) -> str:
     return "tok_" + re.sub(r"[^a-z0-9]+", "_", token)
 
 
+@lru_cache(maxsize=1)
+def token_columns() -> list[str]:
+    return [token_column(t) for t in title_vocab()]
+
+
 def feature_names(version: int = 1) -> list[str]:
     if version == 1:
         return list(FEATURES)
-    return CATEGORICAL + NUMERIC + NUMERIC_V2_EXTRA + [token_column(t) for t in title_vocab()]
+    return CATEGORICAL + NUMERIC + NUMERIC_V2_EXTRA + token_columns()
 
 
 def build_features(df: pd.DataFrame, version: int = 1) -> pd.DataFrame:
@@ -120,8 +125,12 @@ def build_features(df: pd.DataFrame, version: int = 1) -> pd.DataFrame:
         )
         out["is_classic"] = (year < 1990).astype("float64")
 
-        token_sets = variant_text.map(lambda v: set(tokenize_variant(v)))
-        for token in title_vocab():
-            out[token_column(token)] = token_sets.map(lambda s, t=token: t in s).astype("float64")
+        vocab = title_vocab()
+        token_sets = [set(tokenize_variant(v)) for v in variant_text]
+        flags = np.array([[t in found for t in vocab] for found in token_sets], dtype="float64")
+        flags = flags.reshape(len(token_sets), len(vocab))
+        out = pd.concat(
+            [out, pd.DataFrame(flags, columns=token_columns(), index=out.index)], axis=1
+        )
 
     return out[feature_names(version)].replace([np.inf, -np.inf], np.nan)

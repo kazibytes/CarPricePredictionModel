@@ -14,3 +14,6 @@ __pycache__/
 web/node_modules/
 web/dist/
 *.tsbuildinfo
+
+# scraped by the owner (listing URLs, terms of use): keep out of git, store in S3
+/datasets/pakwheels_2026.csv

@@ -9,7 +9,9 @@ from pydantic import BaseModel, Field, field_validator
 
 from carprice.cleaning import color_group
 
-FuelType = Literal["Petrol", "Diesel", "Hybrid", "Unknown"]
+FuelType = Literal[
+    "Petrol", "Diesel", "Hybrid", "CNG", "LPG", "PHEV", "REEV", "Electric", "Unknown"
+]
 Transmission = Literal["Automatic", "Manual"]
 Assembly = Literal["Local", "Imported"]
 

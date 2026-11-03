@@ -9,7 +9,7 @@
     "Suzuki": ["Alto", "Cultus", "Mehran"],
     "Toyota": ["Corolla", "Vitz", "Yaris"]
   },
-  "fuel_types": ["Petrol", "Diesel", "Hybrid", "Unknown"],
+  "fuel_types": ["Petrol", "Diesel", "Hybrid", "CNG", "LPG", "PHEV", "REEV", "Electric", "Unknown"],
   "transmissions": ["Automatic", "Manual"],
   "assemblies": ["Local", "Imported"],
   "cities": ["Islamabad", "Karachi", "Lahore", "Peshawar", "Rawalpindi"],

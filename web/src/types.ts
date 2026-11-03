@@ -1,7 +1,16 @@
 // Mirrors service/schemas.py. The shared fixtures in /contract are validated against the Python
 // models in tests/test_contract.py and used as mock responses by the tests here.
 
-export type FuelType = "Petrol" | "Diesel" | "Hybrid" | "Unknown";
+export type FuelType =
+  | "Petrol"
+  | "Diesel"
+  | "Hybrid"
+  | "CNG"
+  | "LPG"
+  | "PHEV"
+  | "REEV"
+  | "Electric"
+  | "Unknown";
 export type Transmission = "Automatic" | "Manual";
 export type Assembly = "Local" | "Imported";
 export type LabelType = "sale_confirmed" | "user_estimate" | "listing_ask";

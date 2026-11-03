@@ -82,6 +82,13 @@ def test_predict_contract(client, predictor):
     assert body["predicted_price"] % 5_000 == 0
 
 
+@pytest.mark.parametrize("fuel", ["CNG", "LPG", "PHEV", "REEV", "Electric"])
+def test_newer_fuel_types_are_accepted_and_listed(client, fuel):
+    assert fuel in client.get("/meta").json()["fuel_types"]
+    response = predict(client, fuel_type=fuel, engine_capacity=None)
+    assert response.status_code == 200 and response.json()["predicted_price"] > 0
+
+
 def test_predict_canonicalizes_case(client):
     a, b = predict(client).json(), predict(client, make="toyota", city="lahore").json()
     assert a["predicted_price"] == b["predicted_price"]

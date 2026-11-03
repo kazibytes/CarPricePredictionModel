@@ -63,6 +63,20 @@ def test_build_features_has_expected_columns_and_handles_missing():
     assert np.isfinite(out["km_per_year"].dropna()).all()
 
 
+def test_feature_set_3_measures_age_from_2026_and_older_sets_keep_2024():
+    frame = listings().assign(model_year=2026, mileage=10_000)
+    v2, v3 = build_features(frame, 2), build_features(frame, 3)
+    assert (v2["age"] == 0).all()  # 2026 is after the 2024 snapshot: clipped to zero
+    older = listings().assign(model_year=2016)
+    assert (build_features(older, 2)["age"] == 8).all()
+    assert (build_features(older, 3)["age"] == 10).all()
+    assert list(v2.columns) == list(v3.columns)  # same columns, only the age reference differs
+    assert (v3["age"] == 0).all()
+    car_2024 = listings().assign(model_year=2024, mileage=40_000)
+    assert (build_features(car_2024, 3)["km_per_year"] == 20_000).all()  # two years old in 2026
+    assert (build_features(car_2024, 2)["km_per_year"] == 40_000).all()  # age 0 against 2024
+
+
 def test_segment_report_covers_dimensions():
     df = listings(400)
     report = segment_report(df, df["price"] * 1.05, min_rows=50)

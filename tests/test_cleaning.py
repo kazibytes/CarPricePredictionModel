@@ -107,6 +107,17 @@ def test_placeholder_engine_becomes_missing_but_row_is_kept():
     assert result.report["engine_capacity_set_missing"] == 1
 
 
+def test_text_engine_capacity_is_treated_as_missing_not_a_crash():
+    # newer scrapes write "Not Available" (electric cars): the column arrives as strings
+    raw = frame(
+        make_row(engine_capacity="Not Available"), make_row(city="Karachi", engine_capacity="1300")
+    )
+    result = clean(raw)
+    assert len(result.clean) == 2 and result.quarantine.empty
+    assert result.clean["engine_capacity"].isna().sum() == 1
+    assert result.clean.loc[result.clean["city"] == "Karachi", "engine_capacity"].item() == 1300
+
+
 def test_repost_keeps_latest_listing():
     older = make_row(price=3_000_000, post_date="4/10/2024")
     newer = make_row(price=2_900_000, post_date="5/01/2024")

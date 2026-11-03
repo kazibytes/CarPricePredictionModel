@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -12,8 +13,9 @@ from sklearn.model_selection import GroupKFold
 from carprice.metrics import segment_report, summarize
 
 REPO = Path(__file__).resolve().parents[1]
-DATA = REPO / "data"
-ARTIFACTS = REPO / "artifacts"
+# Override to keep a different data snapshot (e.g. data/2026) apart from the default one.
+DATA = Path(os.environ.get("CARPRICE_DATA_DIR", REPO / "data"))
+ARTIFACTS = Path(os.environ.get("CARPRICE_ARTIFACTS_DIR", REPO / "artifacts"))
 N_FOLDS = 5
 CV_SEED = 42
 

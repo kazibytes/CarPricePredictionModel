@@ -214,6 +214,11 @@ def standardize(raw: pd.DataFrame) -> pd.DataFrame:
 
     df["post_date"] = pd.to_datetime(df["post_date"], format="%m/%d/%Y", errors="coerce")
 
+    # Newer scrapes write "Not Available" instead of a number (mostly electric cars): missing.
+    df["engine_capacity"] = (
+        pd.to_numeric(df["engine_capacity"], errors="coerce").round().astype("Int64")
+    )
+
     for col in ("city", "registered", "color"):
         df[col] = df[col].astype(str).str.strip()
     df["city"] = df["city"].str.title()

@@ -8,6 +8,8 @@ Feature sets (select with `version`):
   1 - the original columns (kept so saved v1 models stay reproducible).
   2 - adds title-token flags, displacement parsed from the title, an EV flag (engine size is
       meaningless for EVs), and filler-mileage / classic flags.
+  3 - the v2 columns with ages measured from the 2026 market snapshot (the October 2026
+      scrape). v1 and v2 keep their 2024 reference so models saved with them stay reproducible.
 """
 
 from __future__ import annotations
@@ -22,7 +24,13 @@ import pandas as pd
 
 # Market snapshot year of the training data. Ages are relative to it so that features do not
 # drift with the calendar; revisit when fresh scrapes from a later year are added.
-REFERENCE_YEAR = 2024
+REFERENCE_YEAR = 2024  # feature sets 1 and 2
+REFERENCE_YEAR_V3 = 2026  # feature set 3 (October 2026 scrape)
+
+
+def reference_year(version: int) -> int:
+    return REFERENCE_YEAR_V3 if version >= 3 else REFERENCE_YEAR
+
 
 TITLE_VOCAB_PATH = Path(__file__).parent / "data" / "title_tokens.json"
 
@@ -100,7 +108,7 @@ def build_features(df: pd.DataFrame, version: int = 1) -> pd.DataFrame:
 
     year = df["model_year"].astype("float64")
     out["model_year"] = year
-    out["age"] = (REFERENCE_YEAR - year).clip(lower=0)
+    out["age"] = (reference_year(version) - year).clip(lower=0)
     out["mileage"] = df["mileage"].astype("float64")
     out["km_per_year"] = out["mileage"] / out["age"].clip(lower=1)
     out["engine_capacity"] = df["engine_capacity"].astype("float64")  # NaN allowed

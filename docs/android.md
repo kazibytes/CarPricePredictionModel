@@ -45,6 +45,12 @@ What *can* work offline: the form (using the last `/meta` it cached) and feedbac
 
 A queued feedback item keeps the `request_id`, label type, price and note, and is dropped after the same 90 days the server allows.
 
+## Status
+- **M1 done** (API client, error mapping, contract-fixture and MockWebServer tests, opt-in live smoke test).
+- **M2 done** (form and estimate screens, view model, validation, waking-up notice, rate-limit countdown): 52 JVM tests, 9 on-device UI tests (Pixel 6 emulator, Android 17), and a real estimate fetched from the deployed API.
+- Differences from the decisions below: OkHttp directly instead of Retrofit; the random id is kept in SharedPreferences (DataStore comes with the cached `/meta` in M4).
+- Build and test here: use Android Studio's bundled JDK (`JAVA_HOME="C:\Program Files\Android\Android Studio\jbr"`), then `./gradlew :app:testDebugUnitTest` and, with an emulator running, `./gradlew :app:connectedDebugAndroidTest`.
+
 ## Milestones
 
 | # | Milestone | Done when |

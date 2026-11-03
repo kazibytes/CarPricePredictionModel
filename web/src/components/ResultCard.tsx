@@ -4,7 +4,7 @@ import type { PredictResponse } from "../types";
 import { RangeBar } from "./RangeBar";
 
 // Must match the training data (docs/model_card.md). Shown to users because prices move.
-export const DATA_PERIOD = "April–May 2024";
+export const DATA_PERIOD = "September–October 2026";
 
 interface Props {
   result: PredictResponse;

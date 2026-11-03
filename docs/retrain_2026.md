@@ -1,7 +1,11 @@
 # Retraining on the October 2026 scrape (candidate v2.1.0)
 
 First model trained on data scraped by the owner (`datasets/pakwheels_2026.csv`, 73,557 listings posted between
-September and October 2026). Nothing here has been published to S3 or promoted: the serving model is still v1.0.0.
+September and October 2026).
+
+**Status: v2.1.0 is the serving model** (published to S3 and promoted by the owner on 2026-11-03, with the two sanity-check waivers below; the
+registry in Supabase lists it as champion and v1.0.0 as archived). Roll back with `publish_model.py --version v1.0.0 --pointer-only` (`docs/RUNBOOK.md`).
+The model card `docs/model_card.md` still describes v1.0.0: its generator has the 2024 dates built in, so the numbers for v2.1.0 live here.
 
 ## The data
 | | 2024 dataset (v1.0.0) | 2026 scrape |
@@ -52,7 +56,11 @@ This matches the earlier model-card conclusion that constraints cost more accura
 
 The checks were not changed and the model was not tuned against them. **Whether to ship v2.1.0 with these two documented waivers, ship a constrained variant, or retune the checks to the 2026 data is the owner's decision.**
 
-## Before this model can serve
+## Rollout checks (live, after promotion)
+The API reported `v2.1.0` within five minutes; `/meta` lists the five new fuel types. Nine test estimates (Corolla, Civic, Alto, Aqua, Yaris, Mehran on CNG, Sportage, Prado, BYD Atto 3)
+landed within a few percent of what the segment medians in the data imply, allowing for trim and mileage. The electric car got the 'rare or unknown model' warning and a wide range (5.9M to 12.3M).
+
+## What was needed before it could serve (done)
 - The API validates against `/meta`: fuel types (Petrol/Hybrid/Diesel), makes and model lists come from the training data, so serving v2.1.0 widens them automatically, but the web form and the `schema.py` enums must be checked for the new fuels (CNG, LPG, Electric, PHEV, REEV).
 - Electric cars have only 14 usable rows: estimates for them should carry a "thin data" warning.
 - Publishing needs the publisher credentials (`docs/deploy.md`, step 4); promotion changes what the live site serves.

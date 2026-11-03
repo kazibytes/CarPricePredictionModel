@@ -49,7 +49,8 @@ A queued feedback item keeps the `request_id`, label type, price and note, and i
 - **M1 done** (API client, error mapping, contract-fixture and MockWebServer tests, opt-in live smoke test).
 - **M2 done** (form and estimate screens, view model, validation, waking-up notice, rate-limit countdown): 52 JVM tests, 9 on-device UI tests (Pixel 6 emulator, Android 17), and a real estimate fetched from the deployed API.
 - **M3 done** (feedback card under the estimate: three price kinds, lakh/crore price parsing, note, error handling as in the web app): 68 JVM tests, 17 on-device UI tests, and a real feedback row sent from the emulator to the deployed API (then deleted, it was test data).
-- Differences from the decisions below: OkHttp directly instead of Retrofit; the random id is kept in SharedPreferences (DataStore comes with the cached `/meta` in M4).
+- **M4 done** (offline): the last dropdown lists are kept and shown at once, even with no connection; feedback that cannot be sent is saved in a private file and delivered by WorkManager when a connection returns (oldest first, once each; 409 counts as delivered; permanent refusals and items older than 90 days are dropped). 96 JVM tests, 24 on-device tests, and an airplane-mode run on the emulator (queued, survived an app restart, delivered about 10 s after reconnecting, one row, then deleted).
+- Differences from the decisions below: OkHttp directly instead of Retrofit; the random id and the cached `/meta` are kept in SharedPreferences and the feedback queue is one JSON file instead of Room (a handful of items, no queries needed); app backups are switched off so the id and queue stay on the device.
 - Build and test here: use Android Studio's bundled JDK (`JAVA_HOME="C:\Program Files\Android\Android Studio\jbr"`), then `./gradlew :app:testDebugUnitTest` and, with an emulator running, `./gradlew :app:connectedDebugAndroidTest`.
 
 ## Milestones

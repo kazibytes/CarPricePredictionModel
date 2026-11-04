@@ -16,5 +16,11 @@
   "registered_in": ["Islamabad", "Karachi", "Lahore", "Punjab", "Sindh"],
   "model_year_range": [1950, 2026],
   "mileage_max_km": 999998,
-  "engine_capacity_range_cc": [500, 8500]
+  "engine_capacity_range_cc": [500, 8500],
+  "model_info": {
+    "trained_on_listings": 62151,
+    "typical_error": 0.0563,
+    "within_10pct": 0.7157,
+    "trained_at": "2026-11-03T13:49:19+00:00"
+  }
 }

@@ -21,6 +21,9 @@ class PredictRequest(CarInput):
     client_id: str | None = ClientId
 
 
+from service.confidence import Confidence  # noqa: E402
+
+
 class PredictResponse(BaseModel):
     request_id: str = Field(examples=["req_8f3a1c0d2b7e4a65"])
     predicted_price: int = Field(description="Estimated asking price, PKR", examples=[2_850_000])
@@ -30,6 +33,10 @@ class PredictResponse(BaseModel):
     price_basis: Literal["asking_price"] = "asking_price"
     model_version: str = Field(examples=["v1.0.0"])
     warnings: list[str] = Field(default_factory=list)
+    confidence: Confidence = Field(
+        description="high / medium / low, from how narrow the range is "
+        "(service/confidence.py). A label, not a probability."
+    )
 
 
 class FeedbackRequest(BaseModel):
@@ -54,6 +61,26 @@ class HealthResponse(BaseModel):
     model_version: str | None = None
 
 
+class ModelInfo(BaseModel):
+    """Facts about the serving model for the About and Home pages.
+
+    A field is null when the model file does not record it.
+    """
+
+    trained_on_listings: int | None = Field(
+        default=None, description="Listings the model was trained on."
+    )
+    typical_error: float | None = Field(
+        default=None,
+        description="Median absolute percentage error on unseen listings, e.g. 0.056.",
+    )
+    within_10pct: float | None = Field(
+        default=None,
+        description="Share of unseen listings estimated within 10% of the asking price.",
+    )
+    trained_at: str | None = None
+
+
 class MetaResponse(BaseModel):
     model_version: str
     currency: Literal["PKR"] = "PKR"
@@ -69,6 +96,7 @@ class MetaResponse(BaseModel):
     model_year_range: tuple[int, int]
     mileage_max_km: int
     engine_capacity_range_cc: tuple[int, int]
+    model_info: ModelInfo = Field(default_factory=ModelInfo)
 
 
 class AdminStats(BaseModel):

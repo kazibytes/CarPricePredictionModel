@@ -19,6 +19,7 @@ from fastapi.responses import JSONResponse
 from carprice.encoding import RARE
 from carprice.predictor import PricePredictor
 from carprice.schema import Assembly, CarInput, FuelType, Transmission
+from service.confidence import confidence_for
 from service.config import Settings
 from service.model_source import ModelProvider, S3ModelProvider, load_with_retry, make_provider
 from service.netutil import anonymise, client_key
@@ -29,6 +30,7 @@ from service.schemas import (
     FeedbackResponse,
     HealthResponse,
     MetaResponse,
+    ModelInfo,
     PredictRequest,
     PredictResponse,
     ReloadResponse,
@@ -96,6 +98,17 @@ def build_meta(predictor: PricePredictor) -> MetaResponse:
         model_year_range=(1950, 2026),
         mileage_max_km=999_998,
         engine_capacity_range_cc=(500, 8_500),
+        model_info=build_model_info(predictor.metadata),
+    )
+
+
+def build_model_info(metadata: dict) -> ModelInfo:
+    point = (metadata.get("metrics") or {}).get("golden_point") or {}
+    return ModelInfo(
+        trained_on_listings=metadata.get("n_train"),
+        typical_error=point.get("mdape"),
+        within_10pct=point.get("within_10pct"),
+        trained_at=metadata.get("trained_at"),
     )
 
 
@@ -298,6 +311,7 @@ def create_app(
             price_low=low,
             price_high=high,
             model_version=result["model_version"],
+            confidence=confidence_for(low, mid, high),
             warnings=result["warnings"],
         )
 

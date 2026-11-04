@@ -6,5 +6,6 @@
   "currency": "PKR",
   "price_basis": "asking_price",
   "model_version": "v1.0.0",
-  "warnings": []
+  "warnings": [],
+  "confidence": "high"
 }

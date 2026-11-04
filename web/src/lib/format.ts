@@ -1,23 +1,33 @@
-/** "5,280,000" */
+/** "68,000": plain thousands grouping, for distances and counts. */
 export function groupDigits(n: number): string {
   return Math.round(n).toLocaleString("en-US");
 }
 
-/** "PKR 5,280,000" */
+/** "54,50,000": South Asian grouping (last three digits, then pairs), as prices are written in Pakistan. */
+export function groupLakh(n: number): string {
+  return Math.round(n).toLocaleString("en-IN");
+}
+
+/** "PKR 54,50,000" */
 export function formatPkr(n: number): string {
-  return `PKR ${groupDigits(n)}`;
+  return `PKR ${groupLakh(n)}`;
 }
 
 function trim(value: number): string {
   return value.toFixed(2).replace(/\.?0+$/, "");
 }
 
-/** Pakistani convention: 5,280,000 -> "52.8 lakh", 12,500,000 -> "1.25 crore". */
-export function formatLakh(n: number): string {
+/** The short form people say aloud: 5,450,000 -> "54.5 lacs", 12,500,000 -> "1.25 crore". */
+export function formatLacs(n: number): string {
   const abs = Math.abs(n);
   if (abs >= 1e7) return `${trim(n / 1e7)} crore`;
-  if (abs >= 1e5) return `${trim(n / 1e5)} lakh`;
+  if (abs >= 1e5) return `${trim(n / 1e5)} lacs`;
   return `${trim(n / 1e3)} thousand`;
+}
+
+/** "5.6%" from 0.056 */
+export function formatPercent(fraction: number, digits = 1): string {
+  return `${(fraction * 100).toFixed(digits).replace(/\.0+$/, "")}%`;
 }
 
 const MULTIPLIERS: Record<string, number> = {

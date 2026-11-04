@@ -66,16 +66,18 @@ export function FeedbackForm({ api, requestId, clientId }: Props) {
 
   if (status.kind === "done") {
     return (
-      <section className="card feedback" aria-live="polite">
-        <h2>Thank you!</h2>
+      <section className="feedback" aria-live="polite">
+        <h2 className="section-title">Thank you!</h2>
         <p>Your price helps us check and improve the estimates.</p>
       </section>
     );
   }
 
   return (
-    <section className="card feedback" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>Help improve this tool</h2>
+    <section className="feedback" aria-labelledby={`${id}-title`}>
+      <h2 className="section-title" id={`${id}-title`}>
+        Help improve this tool
+      </h2>
       <p className="hint">Do you know what this car is really worth? Tell us — it takes ten seconds.</p>
       <form onSubmit={submit} noValidate>
         <fieldset disabled={status.kind === "sending"}>
@@ -95,10 +97,11 @@ export function FeedbackForm({ api, requestId, clientId }: Props) {
             ))}
           </div>
 
-          <div className={`field${fieldError ? " has-error" : ""}`}>
+          <div className="field">
             <label htmlFor={`${id}-price`}>Price (PKR)</label>
             <input
               id={`${id}-price`}
+              className="control"
               value={price}
               onChange={(e) => {
                 setPrice(e.target.value);
@@ -126,6 +129,7 @@ export function FeedbackForm({ api, requestId, clientId }: Props) {
             </label>
             <textarea
               id={`${id}-notes`}
+              className="control"
               value={notes}
               maxLength={500}
               rows={2}
@@ -142,7 +146,7 @@ export function FeedbackForm({ api, requestId, clientId }: Props) {
               {status.message}
             </p>
           )}
-          <button type="submit" className="secondary">
+          <button type="submit" className="btn">
             {status.kind === "sending" ? "Sending…" : "Send feedback"}
           </button>
         </fieldset>

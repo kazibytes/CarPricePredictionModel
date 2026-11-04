@@ -1,78 +1,30 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import meta from "../../../contract/meta.json";
+import { EMPTY_FORM } from "../lib/form";
+import type { FormState } from "../lib/form";
 import type { Meta } from "../types";
-import { buildRequest, CarForm, EMPTY_FORM, validate } from "./CarForm";
-import type { FormState } from "./CarForm";
+import { CarForm } from "./CarForm";
 
 const META = meta as unknown as Meta;
 
-const VALID: FormState = {
-  ...EMPTY_FORM,
-  make: " Toyota ",
-  model_name: "Corolla",
-  model_year: "2018",
-  mileage: "65,000",
-  transmission: "Automatic",
-  assembly: "Local",
-  city: "Lahore",
-  registered_in: "Lahore",
-};
-
-describe("validate", () => {
-  it("accepts a complete form", () => {
-    expect(validate(VALID, META)).toEqual({});
-  });
-
-  it("flags every missing required field", () => {
-    expect(Object.keys(validate(EMPTY_FORM, META)).sort()).toEqual(
-      ["assembly", "city", "make", "mileage", "model_name", "model_year", "registered_in", "transmission"].sort(),
-    );
-  });
-
-  it.each([
-    [{ model_year: "1949" }, "model_year"],
-    [{ model_year: "2027" }, "model_year"],
-    [{ model_year: "20x8" }, "model_year"],
-    [{ mileage: "-1" }, "mileage"],
-    [{ mileage: "1000000" }, "mileage"],
-    [{ engine_capacity: "100" }, "engine_capacity"],
-    [{ engine_capacity: "9000" }, "engine_capacity"],
-  ])("rejects %j", (patch, field) => {
-    expect(validate({ ...VALID, ...patch }, META)).toHaveProperty(field);
-  });
-
-  it("does not require a registration city for unregistered cars", () => {
-    expect(validate({ ...VALID, registered_in: "", unregistered: true }, META)).toEqual({});
-  });
-});
-
-describe("buildRequest", () => {
-  it("trims, parses numbers and sends only what was filled in", () => {
-    expect(buildRequest(VALID, "web-abc")).toEqual({
-      make: "Toyota",
-      model_name: "Corolla",
-      model_year: 2018,
-      mileage: 65_000,
-      fuel_type: "Petrol",
-      transmission: "Automatic",
-      assembly: "Local",
-      city: "Lahore",
-      registered_in: "Lahore",
-      client_id: "web-abc",
-    });
-  });
-
-  it("adds optional fields when present and omits registration for unregistered cars", () => {
-    const request = buildRequest(
-      { ...VALID, variant: " Altis ", engine_capacity: "1,800", color: "White", unregistered: true },
-      "web-abc",
-    );
-    expect(request).toMatchObject({ variant: "Altis", engine_capacity: 1800, color: "White" });
-    expect(request).not.toHaveProperty("registered_in");
-  });
-});
+/** The form keeps no state of its own (the app does), so the tests supply it the same way. */
+function Harness({
+  onSubmit,
+  busy = false,
+  serverErrors,
+  initial = EMPTY_FORM,
+}: {
+  onSubmit: (form: FormState) => void;
+  busy?: boolean;
+  serverErrors?: Record<string, string>;
+  initial?: FormState;
+}) {
+  const [form, setForm] = useState(initial);
+  return <CarForm meta={META} form={form} onChange={setForm} busy={busy} serverErrors={serverErrors} onSubmit={onSubmit} />;
+}
 
 describe("<CarForm>", () => {
   const user = userEvent.setup();
@@ -82,18 +34,16 @@ describe("<CarForm>", () => {
     await user.type(screen.getByLabelText("Model"), "Corolla");
     await user.type(screen.getByLabelText("Model year"), "2018");
     await user.type(screen.getByLabelText("Mileage (km)"), "65000");
-    await user.click(screen.getByRole("radio", { name: "Automatic" }));
-    await user.click(screen.getByRole("radio", { name: "Local" }));
+    await user.click(screen.getByRole("button", { name: "Auto" }));
+    await user.click(screen.getByRole("button", { name: "Local" }));
     await user.type(screen.getByLabelText("City"), "Lahore");
     await user.type(screen.getByLabelText("Registered in"), "Lahore");
   }
 
   it("offers only the models of the chosen make", async () => {
-    const { container } = render(<CarForm meta={META} busy={false} onSubmit={vi.fn()} />);
+    const { container } = render(<Harness onSubmit={vi.fn()} />);
     const options = () =>
-      Array.from(container.querySelectorAll('datalist[id$="-models"] option')).map((o) =>
-        o.getAttribute("value"),
-      );
+      Array.from(container.querySelectorAll('datalist[id$="-models"] option')).map((o) => o.getAttribute("value"));
     expect(options()).toEqual([]);
     await user.type(screen.getByLabelText("Make"), "toyota");
     expect(options()).toEqual(["Corolla", "Vitz", "Yaris"]);
@@ -104,7 +54,7 @@ describe("<CarForm>", () => {
 
   it("blocks an incomplete submit, explains why and moves focus to the first problem", async () => {
     const onSubmit = vi.fn();
-    render(<CarForm meta={META} busy={false} onSubmit={onSubmit} />);
+    render(<Harness onSubmit={onSubmit} />);
     await user.click(screen.getByRole("button", { name: "Estimate price" }));
     expect(onSubmit).not.toHaveBeenCalled();
     expect(screen.getAllByRole("alert").length).toBeGreaterThanOrEqual(6);
@@ -113,7 +63,7 @@ describe("<CarForm>", () => {
   });
 
   it("clears a field's error as soon as the user edits it", async () => {
-    render(<CarForm meta={META} busy={false} onSubmit={vi.fn()} />);
+    render(<Harness onSubmit={vi.fn()} />);
     await user.click(screen.getByRole("button", { name: "Estimate price" }));
     expect(screen.getByText(/Enter the make/)).toBeInTheDocument();
     await user.type(screen.getByLabelText("Make"), "T");
@@ -122,7 +72,7 @@ describe("<CarForm>", () => {
 
   it("submits the form state when everything is valid", async () => {
     const onSubmit = vi.fn();
-    render(<CarForm meta={META} busy={false} onSubmit={onSubmit} />);
+    render(<Harness onSubmit={onSubmit} />);
     await fillValid();
     await user.click(screen.getByRole("button", { name: "Estimate price" }));
     expect(onSubmit).toHaveBeenCalledTimes(1);
@@ -131,12 +81,13 @@ describe("<CarForm>", () => {
       model_year: "2018",
       transmission: "Automatic",
       assembly: "Local",
+      fuel_type: "Petrol",
     });
   });
 
   it("'Not registered' disables the registration field and drops its requirement", async () => {
     const onSubmit = vi.fn();
-    render(<CarForm meta={META} busy={false} onSubmit={onSubmit} />);
+    render(<Harness onSubmit={onSubmit} />);
     await fillValid();
     await user.clear(screen.getByLabelText("Registered in"));
     await user.click(screen.getByLabelText("Not registered"));
@@ -146,16 +97,59 @@ describe("<CarForm>", () => {
   });
 
   it("shows messages that came back from the server", () => {
-    render(
-      <CarForm meta={META} busy={false} serverErrors={{ mileage: "Input should be at least 0" }} onSubmit={vi.fn()} />,
-    );
+    render(<Harness onSubmit={vi.fn()} serverErrors={{ mileage: "Input should be at least 0" }} />);
     expect(screen.getByText("Input should be at least 0")).toBeInTheDocument();
   });
 
   it("disables everything while an estimate is running", () => {
-    render(<CarForm meta={META} busy onSubmit={vi.fn()} />);
+    render(<Harness onSubmit={vi.fn()} busy />);
     const form = screen.getByRole("form", { name: "Car details" });
     expect(within(form).getByRole("button", { name: "Estimating…" })).toBeDisabled();
     expect(screen.getByLabelText("Make")).toBeDisabled();
+  });
+
+  describe("engine type, transmission and assembly", () => {
+    it("shows the four usual fuels as segments and marks the chosen one", async () => {
+      render(<Harness onSubmit={vi.fn()} />);
+      const group = screen.getByRole("group", { name: "Engine type" });
+      expect(within(group).getByRole("button", { name: "Petrol" })).toHaveAttribute("aria-pressed", "true");
+      await user.click(within(group).getByRole("button", { name: "Hybrid" }));
+      expect(within(group).getByRole("button", { name: "Hybrid" })).toHaveAttribute("aria-pressed", "true");
+      expect(within(group).getByRole("button", { name: "Petrol" })).toHaveAttribute("aria-pressed", "false");
+    });
+
+    it("keeps the less common fuels in an 'Other' list so electric and plug-in cars can be estimated", async () => {
+      const onSubmit = vi.fn();
+      render(<Harness onSubmit={onSubmit} />);
+      await fillValid();
+      await user.selectOptions(screen.getByLabelText("Other engine type"), "Electric");
+      const group = screen.getByRole("group", { name: "Engine type" });
+      expect(within(group).getByRole("button", { name: "Petrol" })).toHaveAttribute("aria-pressed", "false");
+      await user.click(screen.getByRole("button", { name: "Estimate price" }));
+      expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({ fuel_type: "Electric" });
+    });
+
+    it("makes the user choose transmission and assembly, with no silent default", async () => {
+      render(<Harness onSubmit={vi.fn()} />);
+      expect(screen.getByRole("button", { name: "Auto" })).toHaveAttribute("aria-pressed", "false");
+      expect(screen.getByRole("button", { name: "Local" })).toHaveAttribute("aria-pressed", "false");
+      await user.click(screen.getByRole("button", { name: "Estimate price" }));
+      expect(screen.getByText("Choose the transmission.")).toBeInTheDocument();
+      expect(screen.getByText("Choose local or imported.")).toBeInTheDocument();
+    });
+  });
+
+  it("states the model facts next to the button when the server provides them", () => {
+    render(<Harness onSubmit={vi.fn()} />);
+    expect(screen.getByText("typical error 5.6% · learned from 62,151 listings")).toBeInTheDocument();
+  });
+
+  it("asks for the variant but does not require it", async () => {
+    const onSubmit = vi.fn();
+    render(<Harness onSubmit={onSubmit} />);
+    expect(screen.getByLabelText("Variant (optional)")).toBeInTheDocument();
+    await fillValid();
+    await user.click(screen.getByRole("button", { name: "Estimate price" }));
+    expect(onSubmit).toHaveBeenCalled();
   });
 });

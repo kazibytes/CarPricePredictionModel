@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import feedbackResponse from "../../contract/feedback_response.json";
@@ -21,21 +21,80 @@ function makeApi(overrides: Partial<Api> = {}): Api {
 
 const user = userEvent.setup();
 
-async function fillAndEstimate() {
+function renderApp(api: Api, route = "#/estimate") {
+  window.location.hash = route;
+  return render(<App api={api} />);
+}
+
+async function fillCar() {
   await screen.findByLabelText("Make");
   await user.type(screen.getByLabelText("Make"), "Toyota");
   await user.type(screen.getByLabelText("Model"), "Corolla");
   await user.type(screen.getByLabelText("Variant (optional)"), "Altis Grande 1.8");
   await user.type(screen.getByLabelText("Model year"), "2018");
   await user.type(screen.getByLabelText("Mileage (km)"), "65000");
-  await user.type(screen.getByLabelText(/Engine size/), "1800");
-  await user.click(screen.getByRole("radio", { name: "Automatic" }));
-  await user.click(screen.getByRole("radio", { name: "Local" }));
+  await user.type(screen.getByLabelText(/Engine capacity/), "1800");
+  await user.click(screen.getByRole("button", { name: "Auto" }));
+  await user.click(screen.getByRole("button", { name: "Local" }));
   await user.type(screen.getByLabelText("City"), "Lahore");
   await user.type(screen.getByLabelText("Registered in"), "Lahore");
-  await user.selectOptions(screen.getByLabelText(/Colour/), "White");
+  await user.selectOptions(screen.getByLabelText(/Color/), "White");
+}
+
+async function fillAndEstimate() {
+  await fillCar();
   await user.click(screen.getByRole("button", { name: "Estimate price" }));
 }
+
+/** The estimate is on screen: the result page. */
+async function onResult() {
+  return screen.findByRole("heading", { name: /PKR 52,80,000/ });
+}
+
+describe("the home page", () => {
+  it("states what the model really is, from the server, and offers one clear next step", async () => {
+    renderApp(makeApi(), "#/");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "The fair asking price for any used car in Pakistan.",
+    );
+    expect(await screen.findByText("62,151")).toBeInTheDocument();
+    expect(screen.getByText("5.6%")).toBeInTheDocument();
+    expect(screen.getByText("72%")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Estimate a price" })).toHaveAttribute("href", "#/estimate");
+  });
+
+  it("does not invent numbers while the server has not answered", () => {
+    renderApp(makeApi({ getMeta: vi.fn(() => new Promise<Meta>(() => {})) }), "#/");
+    expect(screen.queryByText("62,151")).not.toBeInTheDocument();
+    expect(screen.getAllByText("–")).toHaveLength(3);
+  });
+
+  it("lists only the pages that exist: no sign-in and no insights yet", () => {
+    renderApp(makeApi(), "#/");
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual([
+      "Estimate",
+      "Compare",
+      "History",
+      "About",
+    ]);
+    expect(screen.queryByText(/sign in/i)).not.toBeInTheDocument();
+  });
+
+  it("moves between pages with the links and marks the current one", async () => {
+    renderApp(makeApi(), "#/");
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    await user.click(within(nav).getByRole("link", { name: "About" }));
+    expect(await screen.findByRole("heading", { name: "How the estimate works" })).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: "About" })).toHaveAttribute("aria-current", "page");
+    expect(document.title).toMatch(/How the estimate works/);
+  });
+
+  it("sends an unknown address home", () => {
+    renderApp(makeApi(), "#/does-not-exist");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("The fair asking price");
+  });
+});
 
 describe("loading the form", () => {
   beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
@@ -44,7 +103,7 @@ describe("loading the form", () => {
   it("tells the user when the server is waking up, then shows the form", async () => {
     let resolve!: (m: Meta) => void;
     const api = makeApi({ getMeta: vi.fn(() => new Promise<Meta>((r) => (resolve = r))) });
-    render(<App api={api} />);
+    renderApp(api);
     expect(screen.getByRole("status")).toHaveTextContent("Loading the form");
     expect(screen.queryByText(/waking up/)).not.toBeInTheDocument();
 
@@ -65,7 +124,7 @@ describe("when the form cannot load", () => {
       .fn()
       .mockRejectedValueOnce(new ApiError("unavailable", "The service is starting up.", 503))
       .mockResolvedValueOnce(meta);
-    render(<App api={makeApi({ getMeta })} />);
+    renderApp(makeApi({ getMeta }));
     expect(await screen.findByRole("alert")).toHaveTextContent("The service is starting up.");
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByLabelText("Make")).toBeInTheDocument();
@@ -74,24 +133,24 @@ describe("when the form cannot load", () => {
 });
 
 describe("estimating", () => {
-  it("sends the form as the API contract and shows the estimate, range and notes", async () => {
+  it("sends the form as the API contract and shows the result page", async () => {
     const api = makeApi({
       predict: vi.fn(async () => ({ ...predictResponse, warnings: ["Engine size not given."] }) as PredictResponse),
     });
-    render(<App api={api} />);
+    renderApp(api);
     await fillAndEstimate();
 
-    expect(await screen.findByRole("heading", { name: "Estimated asking price" })).toBeInTheDocument();
-    expect(screen.getByText("PKR 5,280,000")).toBeInTheDocument();
-    expect(screen.getByText("about 52.8 lakh")).toBeInTheDocument();
-    expect(screen.getByRole("img")).toHaveAccessibleName(/PKR 4,830,000 to PKR 5,710,000/);
-    expect(screen.getByText(/80% of comparable listings/)).toBeInTheDocument();
+    expect(await onResult()).toBeInTheDocument();
+    expect(window.location.hash).toBe("#/result");
+    expect(screen.getByText(/52\.8 lacs estimated asking price/)).toBeInTheDocument();
+    expect(screen.getByText("High confidence")).toHaveClass("confidence-high");
+    expect(screen.getByRole("img")).toHaveAccessibleName(/PKR 48,30,000 to PKR 57,10,000/);
+    expect(screen.getByText(/80% of\s+comparable listings/)).toBeInTheDocument();
     expect(screen.getByText("Engine size not given.")).toBeInTheDocument();
-    expect(screen.getByText(/not what they\s+sell for/)).toBeInTheDocument();
+    expect(screen.getByText(/not what they sell\s+for/)).toBeInTheDocument();
 
     expect(api.predict).toHaveBeenCalledTimes(1);
-    const sent = vi.mocked(api.predict).mock.calls[0]?.[0];
-    expect(sent).toEqual({
+    expect(vi.mocked(api.predict).mock.calls[0]?.[0]).toEqual({
       make: "Toyota",
       model_name: "Corolla",
       variant: "Altis Grande 1.8",
@@ -108,18 +167,48 @@ describe("estimating", () => {
     });
   });
 
-  it("reuses the same random client id across estimates", async () => {
-    const api = makeApi();
-    render(<App api={api} />);
+  it("names the car the price is for", async () => {
+    renderApp(makeApi());
     await fillAndEstimate();
-    await screen.findByText("PKR 5,280,000");
+    await onResult();
+    expect(screen.getByText(/Toyota Corolla Altis Grande 1\.8/)).toBeInTheDocument();
+    expect(screen.getByText(/2018 · 65,000 km · Lahore · Automatic · White · Local/)).toBeInTheDocument();
+  });
+
+  it("shows how long the answer took, the model and what it learned from", async () => {
+    renderApp(makeApi());
+    await fillAndEstimate();
+    await onResult();
+    const foot = screen.getByLabelText("About this estimate");
+    expect(foot).toHaveTextContent(/Answered in \d+\.\d\ds/);
+    expect(foot).toHaveTextContent("Model v1.0.0");
+    expect(foot).toHaveTextContent("Learned from 62,151 listings");
+  });
+
+  it("shows a medium or low label in plain words, in a different colour", async () => {
+    const api = makeApi({ predict: vi.fn(async () => ({ ...predictResponse, confidence: "low" }) as PredictResponse) });
+    renderApp(api);
+    await fillAndEstimate();
+    await onResult();
+    expect(screen.getByText("Low confidence")).toHaveClass("confidence-low");
+    expect(screen.getByText(/an unusual car or a thin part of the market/)).toBeInTheDocument();
+  });
+
+  it("keeps what was typed when the user chooses Edit inputs, and reuses the same client id", async () => {
+    const api = makeApi();
+    renderApp(api);
+    await fillAndEstimate();
+    await onResult();
+    await user.click(screen.getByRole("link", { name: "Edit inputs" }));
+    expect(await screen.findByLabelText("Make")).toHaveValue("Toyota");
+    expect(screen.getByLabelText("Mileage (km)")).toHaveValue("65000");
     await user.click(screen.getByRole("button", { name: "Estimate price" }));
     await waitFor(() => expect(api.predict).toHaveBeenCalledTimes(2));
     const ids = vi.mocked(api.predict).mock.calls.map(([body]) => body.client_id);
     expect(ids[0]).toBe(ids[1]);
   });
 
-  it("shows server-side field errors next to the fields", async () => {
+  it("shows server-side field errors next to the fields and stays on the form", async () => {
     const detail = validation422.body.detail;
     const fieldErrors = Object.fromEntries(detail.map((d) => [d.loc.at(-1) as string, d.msg]));
     const api = makeApi({
@@ -127,27 +216,24 @@ describe("estimating", () => {
         throw new ApiError("validation", "Please check the highlighted fields.", 422, fieldErrors);
       }),
     });
-    render(<App api={api} />);
+    renderApp(api);
     await fillAndEstimate();
     expect(await screen.findByText("Input should be greater than or equal to 0")).toBeInTheDocument();
     expect(screen.getByText("Please check the highlighted fields.")).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Estimated asking price" })).not.toBeInTheDocument();
+    expect(window.location.hash).toBe("#/estimate");
   });
 
   it.each([
     [new ApiError("network", "Could not reach the server. Check your connection and try again.")],
     [new ApiError("unavailable", "The service is starting up or temporarily unavailable.", 503)],
   ])("explains a failed request (%s) and keeps the form usable", async (error) => {
-    const api = makeApi({ predict: vi.fn(async () => Promise.reject(error)) });
-    render(<App api={api} />);
+    renderApp(makeApi({ predict: vi.fn(async () => Promise.reject(error)) }));
     await fillAndEstimate();
     expect(await screen.findByText(error.message)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Estimate price" })).toBeEnabled();
   });
-});
 
-describe("when the server asks us to slow down", () => {
-  it("tells the user how long to wait and leaves the form usable", async () => {
+  it("tells the user how long to wait when the server asks us to slow down, then lets them retry", async () => {
     const limited = new ApiError(
       "rate_limited",
       "You are sending requests too quickly. Please wait 42 seconds and try again.",
@@ -156,30 +242,23 @@ describe("when the server asks us to slow down", () => {
       42,
     );
     const predict = vi.fn().mockRejectedValueOnce(limited).mockResolvedValueOnce(predictResponse);
-    render(<App api={makeApi({ predict })} />);
+    renderApp(makeApi({ predict }));
     await fillAndEstimate();
     expect(await screen.findByText(/Please wait 42 seconds/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Estimate price" })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "Estimate price" }));
-    expect(await screen.findByText("PKR 5,280,000")).toBeInTheDocument();
+    expect(await onResult()).toBeInTheDocument();
   });
 
-  it("explains a refused feedback instead of failing silently", async () => {
-    const sendFeedback = vi
-      .fn()
-      .mockRejectedValue(new ApiError("gone", "This estimate is too old to attach feedback to.", 410));
-    render(<App api={makeApi({ sendFeedback })} />);
-    await fillAndEstimate();
-    await screen.findByRole("heading", { name: "Help improve this tool" });
-    await user.type(screen.getByLabelText("Price (PKR)"), "50 lakh");
-    await user.click(screen.getByRole("button", { name: "Send feedback" }));
-    expect(await screen.findByText(/too old to attach feedback/)).toBeInTheDocument();
+  it("explains that there is nothing to show when the result page is opened without an estimate", () => {
+    renderApp(makeApi(), "#/result");
+    expect(screen.getByRole("heading", { name: "No estimate yet" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Estimate a price" })).toHaveAttribute("href", "#/estimate");
   });
 });
 
 describe("feedback", () => {
   async function estimated(api: Api) {
-    render(<App api={api} />);
+    renderApp(api);
     await fillAndEstimate();
     await screen.findByRole("heading", { name: "Help improve this tool" });
   }
@@ -189,7 +268,7 @@ describe("feedback", () => {
     await estimated(api);
     await user.click(screen.getByRole("radio", { name: "It sold for" }));
     await user.type(screen.getByLabelText("Price (PKR)"), "52 lakh");
-    expect(screen.getByText("= PKR 5,200,000")).toBeInTheDocument();
+    expect(screen.getByText("= PKR 52,00,000")).toBeInTheDocument();
     await user.type(screen.getByLabelText(/Anything else/), "sold in two weeks");
     await user.click(screen.getByRole("button", { name: "Send feedback" }));
 
@@ -227,13 +306,21 @@ describe("feedback", () => {
   );
 
   it("says so when feedback was already sent for this estimate", async () => {
-    const api = makeApi({
-      sendFeedback: vi.fn(async () => Promise.reject(new ApiError("conflict", "dup", 409))),
-    });
+    const api = makeApi({ sendFeedback: vi.fn(async () => Promise.reject(new ApiError("conflict", "dup", 409))) });
     await estimated(api);
     await user.type(screen.getByLabelText("Price (PKR)"), "50 lakh");
     await user.click(screen.getByRole("button", { name: "Send feedback" }));
     expect(await screen.findByText(/already sent feedback/)).toBeInTheDocument();
+  });
+
+  it("explains a refused feedback instead of failing silently", async () => {
+    const sendFeedback = vi
+      .fn()
+      .mockRejectedValue(new ApiError("gone", "This estimate is too old to attach feedback to.", 410));
+    await estimated(makeApi({ sendFeedback }));
+    await user.type(screen.getByLabelText("Price (PKR)"), "50 lakh");
+    await user.click(screen.getByRole("button", { name: "Send feedback" }));
+    expect(await screen.findByText(/too old to attach feedback/)).toBeInTheDocument();
   });
 
   it("lets the user retry when storage is unavailable", async () => {
@@ -251,18 +338,257 @@ describe("feedback", () => {
 
   it("starts fresh for a new estimate", async () => {
     const second = { ...predictResponse, request_id: "req_1111111111111111", predicted_price: 3_000_000 };
-    const predict = vi
-      .fn()
-      .mockResolvedValueOnce(predictResponse)
-      .mockResolvedValueOnce(second);
+    const predict = vi.fn().mockResolvedValueOnce(predictResponse).mockResolvedValueOnce(second);
     await estimated(makeApi({ predict }));
     await user.type(screen.getByLabelText("Price (PKR)"), "50 lakh");
     await user.click(screen.getByRole("button", { name: "Send feedback" }));
     await screen.findByRole("heading", { name: "Thank you!" });
 
-    await user.click(screen.getByRole("button", { name: "Estimate price" }));
-    expect(await screen.findByText("PKR 3,000,000")).toBeInTheDocument();
+    await user.click(screen.getByRole("link", { name: "Edit inputs" }));
+    await user.click(await screen.findByRole("button", { name: "Estimate price" }));
+    expect(await screen.findByRole("heading", { name: /PKR 30,00,000/ })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Help improve this tool" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Thank you!" })).not.toBeInTheDocument();
+  });
+});
+
+describe("history, kept in this browser", () => {
+  it("saves an estimate, lists it, and keeps it across a reload", async () => {
+    renderApp(makeApi());
+    await fillAndEstimate();
+    await onResult();
+    await user.click(screen.getByRole("button", { name: "Save to history" }));
+    expect(screen.getByRole("link", { name: "Saved · view history" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save to history" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("link", { name: "Saved · view history" }));
+    const list = await screen.findByRole("list", { name: "Saved estimates" });
+    expect(within(list).getByRole("heading", { name: "Toyota Corolla Altis Grande 1.8" })).toBeInTheDocument();
+    expect(within(list).getByText("PKR 52,80,000")).toBeInTheDocument();
+    expect(within(list).getByText("52.8 lacs")).toBeInTheDocument();
+    expect(within(list).getByText("65,000 km")).toBeInTheDocument();
+
+    // a fresh visit reads it from the browser
+    document.body.innerHTML = "";
+    renderApp(makeApi(), "#/history");
+    expect(await screen.findByRole("heading", { name: "Toyota Corolla Altis Grande 1.8" })).toBeInTheDocument();
+  });
+
+  it("saving twice keeps one copy", async () => {
+    renderApp(makeApi());
+    await fillAndEstimate();
+    await onResult();
+    await user.click(screen.getByRole("button", { name: "Save to history" }));
+    expect(JSON.parse(window.localStorage.getItem("askwheels.history.v1") ?? "[]")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Save to history" })).not.toBeInTheDocument();
+  });
+
+  it("starts empty with a way forward, and searches, removes and clears", async () => {
+    const empty = renderApp(makeApi(), "#/history");
+    expect(screen.getByText(/Nothing saved yet/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Estimate a price" })).toBeInTheDocument();
+    empty.unmount();
+
+    renderApp(makeApi());
+    await fillAndEstimate();
+    await onResult();
+    await user.click(screen.getByRole("button", { name: "Save to history" }));
+    await user.click(screen.getByRole("link", { name: "Saved · view history" }));
+
+    await user.type(await screen.findByLabelText("Search saved estimates"), "civic");
+    expect(screen.getByText(/No saved estimate matches “civic”/)).toBeInTheDocument();
+    await user.clear(screen.getByLabelText("Search saved estimates"));
+    await user.type(screen.getByLabelText("Search saved estimates"), "lahore");
+    expect(screen.getByRole("heading", { name: "Toyota Corolla Altis Grande 1.8" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Remove Toyota Corolla/ }));
+    expect(screen.getByText(/Nothing saved yet/)).toBeInTheDocument();
+    expect(JSON.parse(window.localStorage.getItem("askwheels.history.v1") ?? "[]")).toEqual([]);
+  });
+
+  it("says plainly that there are no accounts", () => {
+    renderApp(makeApi(), "#/history");
+    expect(screen.getByText(/kept in this browser only: there are no accounts/)).toBeInTheDocument();
+  });
+});
+
+describe("compare", () => {
+  const second = {
+    ...predictResponse,
+    request_id: "req_2222222222222222",
+    predicted_price: 6_120_000,
+    price_low: 5_700_000,
+    price_high: 6_500_000,
+    confidence: "medium",
+  } as PredictResponse;
+
+  it("starts from the estimate on screen and asks for a second car", async () => {
+    renderApp(makeApi());
+    await fillAndEstimate();
+    await onResult();
+    await user.click(screen.getByRole("button", { name: "Compare" }));
+
+    expect(window.location.hash).toBe("#/compare");
+    const a = screen.getByRole("region", { name: "Car A" });
+    expect(within(a).getByText("PKR 52,80,000")).toBeInTheDocument();
+    expect(within(a).getByText(/52\.8 lacs · High confidence/)).toBeInTheDocument();
+    const b = screen.getByRole("region", { name: "Car B" });
+    expect(within(b).getByRole("heading", { name: "Choose a car" })).toBeInTheDocument();
+  });
+
+  it("estimates the second car, then shows the difference and the spec table", async () => {
+    const predict = vi.fn().mockResolvedValueOnce(predictResponse).mockResolvedValueOnce(second);
+    renderApp(makeApi({ predict }));
+    await fillAndEstimate();
+    await onResult();
+    await user.click(screen.getByRole("button", { name: "Compare" }));
+    await user.click(within(screen.getByRole("region", { name: "Car B" })).getByRole("button", { name: "Estimate a car" }));
+
+    expect(await screen.findByRole("heading", { name: "Estimate car B" })).toBeInTheDocument();
+    await user.clear(screen.getByLabelText("Mileage (km)"));
+    await user.type(screen.getByLabelText("Mileage (km)"), "40000");
+    await user.click(screen.getByRole("button", { name: "Estimate price" }));
+
+    expect(await screen.findByText("Car B is estimated PKR 8,40,000 (8.4 lacs) more than Car A.")).toBeInTheDocument();
+    expect(window.location.hash).toBe("#/compare");
+    const table = screen.getByRole("table");
+    const mileage = within(table).getByRole("row", { name: /Mileage/ });
+    expect(within(mileage).getAllByRole("cell").map((c) => c.textContent)).toEqual(["65,000 km", "40,000 km"]);
+    expect(within(mileage).getAllByRole("cell")[1]).toHaveClass("differs");
+    expect(within(within(table).getByRole("row", { name: /City/ })).getAllByRole("cell")[1]).not.toHaveClass("differs");
+  });
+
+  it("can take the second car from saved estimates, and lets the user change a car", async () => {
+    window.localStorage.setItem(
+      "askwheels.history.v1",
+      JSON.stringify([
+        {
+          id: "req_saved",
+          savedAt: "2026-10-30T10:00:00.000Z",
+          car: {
+            make: "Honda",
+            model_name: "Civic",
+            model_year: 2020,
+            mileage: 54_000,
+            fuel_type: "Petrol",
+            transmission: "Automatic",
+            assembly: "Local",
+            city: "Lahore",
+          },
+          price: 6_120_000,
+          low: 5_700_000,
+          high: 6_500_000,
+          confidence: "medium",
+          modelVersion: "v1.0.0",
+        },
+      ]),
+    );
+    renderApp(makeApi());
+    await fillAndEstimate();
+    await onResult();
+    await user.click(screen.getByRole("button", { name: "Compare" }));
+    const b = screen.getByRole("region", { name: "Car B" });
+    await user.click(within(b).getByRole("button", { name: "Pick an estimate you made" }));
+    await user.click(within(b).getByRole("button", { name: /Honda Civic/ }));
+
+    expect(screen.getByText("Car B is estimated PKR 8,40,000 (8.4 lacs) more than Car A.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Change car B" }));
+    expect(within(screen.getByRole("region", { name: "Car B" })).getByRole("heading", { name: "Choose a car" })).toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+
+  it("starts a comparison from a saved estimate", async () => {
+    window.localStorage.setItem(
+      "askwheels.history.v1",
+      JSON.stringify([
+        {
+          id: "req_saved",
+          savedAt: "2026-10-30T10:00:00.000Z",
+          car: {
+            make: "Suzuki",
+            model_name: "Cultus",
+            model_year: 2016,
+            mileage: 70_000,
+            fuel_type: "Petrol",
+            transmission: "Manual",
+            assembly: "Local",
+            city: "Lahore",
+          },
+          price: 1_750_000,
+          low: 1_600_000,
+          high: 1_900_000,
+          confidence: "high",
+          modelVersion: "v1.0.0",
+        },
+      ]),
+    );
+    renderApp(makeApi(), "#/history");
+    await user.click(await screen.findByRole("button", { name: "Compare" }));
+    expect(window.location.hash).toBe("#/compare");
+    expect(within(screen.getByRole("region", { name: "Car A" })).getByText("PKR 17,50,000")).toBeInTheDocument();
+  });
+});
+
+describe("about", () => {
+  it("fills the facts from the server and explains the confidence label", async () => {
+    renderApp(makeApi(), "#/about");
+    const facts = await screen.findByRole("table");
+    await waitFor(() => expect(within(facts).getByText("62,151")).toBeInTheDocument());
+    expect(within(facts).getByText("5.6%")).toBeInTheDocument();
+    expect(within(facts).getByText("72%")).toBeInTheDocument();
+    expect(within(facts).getByText("v1.0.0")).toBeInTheDocument();
+    expect(within(facts).getByText(/PakWheels listings, September–October 2026/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Reading the confidence label" })).toBeInTheDocument();
+    expect(screen.getByText("It is a label, not a probability.")).toBeInTheDocument();
+  });
+
+  it("carries the privacy statement and says that nothing is shared with third parties", () => {
+    renderApp(makeApi(), "#/about");
+    const privacy = screen.getByRole("heading", { name: "Privacy" }).closest("section") as HTMLElement;
+    expect(privacy).toHaveTextContent(/There are no accounts/);
+    expect(privacy).toHaveTextContent(/no requests to third parties/);
+    expect(privacy).toHaveTextContent(/stay in this browser only/);
+  });
+
+  it("shows dashes rather than made-up numbers before the server has answered", () => {
+    renderApp(makeApi({ getMeta: vi.fn(() => new Promise<Meta>(() => {})) }), "#/about");
+    const row = screen.getByRole("row", { name: /Listings in training data/ });
+    expect(within(row).getByText("–")).toBeInTheDocument();
+  });
+});
+
+describe("against a server that predates the redesign", () => {
+  const { confidence: _confidence, ...oldPrediction } = predictResponse;
+  const { model_info: _info, ...oldMeta } = meta;
+  const oldApi = () =>
+    makeApi({
+      getMeta: vi.fn(async () => oldMeta as unknown as Meta),
+      predict: vi.fn(async () => oldPrediction as unknown as PredictResponse),
+    });
+
+  it("still estimates, and simply shows no confidence label", async () => {
+    renderApp(oldApi());
+    await fillAndEstimate();
+    expect(await onResult()).toBeInTheDocument();
+    expect(screen.queryByText(/confidence/)).not.toBeInTheDocument();
+    expect(screen.getByText(/52\.8 lacs estimated asking price/)).toBeInTheDocument();
+    expect(screen.getByText(/The range covers 80% of\s+comparable listings\./)).toBeInTheDocument();
+  });
+
+  it("shows dashes for the model facts instead of failing", async () => {
+    renderApp(oldApi(), "#/");
+    await waitFor(() => expect(screen.getAllByText("–")).toHaveLength(3));
+    expect(screen.getByRole("heading", { level: 1 })).toBeInTheDocument();
+  });
+
+  it("can still save and compare an estimate without a label", async () => {
+    renderApp(oldApi());
+    await fillAndEstimate();
+    await onResult();
+    await user.click(screen.getByRole("button", { name: "Save to history" }));
+    await user.click(screen.getByRole("link", { name: "Saved · view history" }));
+    expect(await screen.findByRole("heading", { name: "Toyota Corolla Altis Grande 1.8" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Compare" }));
+    expect(within(screen.getByRole("region", { name: "Car A" })).getByText(/52\.8 lacs$/)).toBeInTheDocument();
   });
 });

@@ -14,6 +14,16 @@ export type FuelType =
 export type Transmission = "Automatic" | "Manual";
 export type Assembly = "Local" | "Imported";
 export type LabelType = "sale_confirmed" | "user_estimate" | "listing_ask";
+export type Confidence = "high" | "medium" | "low";
+
+/** Facts about the serving model; a field is null when the model file does not record it. */
+export interface ModelInfo {
+  trained_on_listings: number | null;
+  /** median absolute percentage error on unseen listings, e.g. 0.056 */
+  typical_error: number | null;
+  within_10pct: number | null;
+  trained_at: string | null;
+}
 
 export interface Meta {
   model_version: string;
@@ -30,6 +40,8 @@ export interface Meta {
   model_year_range: [number, number];
   mileage_max_km: number;
   engine_capacity_range_cc: [number, number];
+  /** absent when the server is older than the redesign */
+  model_info?: ModelInfo;
 }
 
 export interface PredictRequest {
@@ -57,6 +69,8 @@ export interface PredictResponse {
   price_basis: "asking_price";
   model_version: string;
   warnings: string[];
+  /** absent when the server is older than the redesign: the page then shows no label */
+  confidence?: Confidence;
 }
 
 export interface FeedbackRequest {

@@ -1,4 +1,4 @@
-import { formatLakh, formatPkr } from "../lib/format";
+import { formatLacs, formatPkr } from "../lib/format";
 
 interface Props {
   low: number;
@@ -6,11 +6,15 @@ interface Props {
   high: number;
 }
 
-/** Position of `mid` inside [low, high] as a percentage, kept away from the very edges. */
-export function markerPosition(low: number, mid: number, high: number): number {
-  if (high <= low) return 50;
-  const raw = ((mid - low) / (high - low)) * 100;
-  return Math.min(95, Math.max(5, raw));
+/** The teal band covers the middle half of the track, so the ends read as "the range" and the rest as "beyond it". */
+export const BAND_START = 25;
+export const BAND_WIDTH = 50;
+
+/** Where the estimate's dot sits on the track, in percent. Always inside the band. */
+export function dotPosition(low: number, mid: number, high: number): number {
+  if (high <= low) return BAND_START + BAND_WIDTH / 2;
+  const inside = Math.min(1, Math.max(0, (mid - low) / (high - low)));
+  return BAND_START + BAND_WIDTH * inside;
 }
 
 export function RangeBar({ low, mid, high }: Props) {
@@ -18,17 +22,15 @@ export function RangeBar({ low, mid, high }: Props) {
   return (
     <figure className="range" aria-label={label}>
       <div className="range-track" role="img" aria-label={label}>
-        <div className="range-fill" />
-        <div className="range-marker" style={{ left: `${markerPosition(low, mid, high)}%` }} />
+        <div className="range-band" style={{ left: `${BAND_START}%`, width: `${BAND_WIDTH}%` }} />
+        <div className="range-dot" style={{ left: `${dotPosition(low, mid, high)}%` }} />
       </div>
-      <div className="range-ends">
+      <div className="range-labels">
         <span>
-          <strong>{formatLakh(low)}</strong>
-          <small>{formatPkr(low)}</small>
+          Low · {formatPkr(low)} ({formatLacs(low)})
         </span>
         <span>
-          <strong>{formatLakh(high)}</strong>
-          <small>{formatPkr(high)}</small>
+          High · {formatPkr(high)} ({formatLacs(high)})
         </span>
       </div>
     </figure>

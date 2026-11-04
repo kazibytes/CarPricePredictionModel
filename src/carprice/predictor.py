@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -20,6 +21,7 @@ import numpy as np
 import pandas as pd
 
 from carprice.encoding import RARE, Encoder
+from carprice.explain import effects_in_pkr, group_contributions
 from carprice.schema import CarInput, to_frame
 
 FORMAT_VERSION = 2
@@ -81,6 +83,24 @@ class PricePredictor:
             "currency": CURRENCY,
             "model_version": self.version,
             "warnings": self.warnings_for(car),
+        }
+
+    def explain(self, car: CarInput) -> dict:
+        """What moved this price: a typical starting price and each input's effect in rupees.
+
+        `effects` maps an input ("model", "year", "mileage", "engine", "transmission", "assembly",
+        "city", "registered", "color") to the rupees it adds to (or takes from) the estimate.
+        See carprice/explain.py for exactly what that means.
+        """
+        car = self.canonicalize(car)
+        x = self.encoder.transform(to_frame([car]))
+        values = self.boosters["mid"].predict(x, pred_contrib=True)[0]
+        bias, per_column = float(values[-1]), [float(v) for v in values[:-1]]
+        grouped = group_contributions(list(x.columns), per_column)
+        price = math.exp(bias + sum(grouped.values()))
+        return {
+            "typical_price": math.exp(bias),
+            "effects": effects_in_pkr(price, grouped),
         }
 
     def to_state(self) -> dict:

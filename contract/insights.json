@@ -1,0 +1,54 @@
+{
+  "make": "Toyota",
+  "city": "ALL",
+  "makes": [
+    "Toyota",
+    "Suzuki",
+    "Honda"
+  ],
+  "cities": [
+    "Lahore",
+    "Karachi",
+    "Islamabad"
+  ],
+  "n": 19389,
+  "median_price": 4850000,
+  "avg_mileage": 98700,
+  "automatic_share": 0.62,
+  "by_year": [
+    [
+      2019,
+      5450000,
+      2100
+    ],
+    [
+      2020,
+      6000000,
+      1900
+    ],
+    [
+      2021,
+      6600000,
+      1800
+    ]
+  ],
+  "by_city": [
+    [
+      "Islamabad",
+      5200000,
+      3100
+    ],
+    [
+      "Lahore",
+      4900000,
+      4800
+    ],
+    [
+      "Karachi",
+      4700000,
+      3900
+    ]
+  ],
+  "period": "September–October 2026",
+  "listings": 68900
+}

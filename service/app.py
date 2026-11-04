@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import math
 import secrets
@@ -10,13 +11,15 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import get_args
 
-from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from carprice.encoding import RARE
+from carprice.market import PRICE_STEP, Market
 from carprice.predictor import PricePredictor
 from carprice.schema import Assembly, CarInput, FuelType, Transmission
 from service.confidence import confidence_for
@@ -26,14 +29,18 @@ from service.netutil import anonymise, client_key
 from service.ratelimit import Decision, RateLimiter
 from service.schemas import (
     AdminStats,
+    Factor,
     FeedbackRequest,
     FeedbackResponse,
     HealthResponse,
+    InsightsResponse,
     MetaResponse,
     ModelInfo,
     PredictRequest,
     PredictResponse,
     ReloadResponse,
+    SimilarStats,
+    YearPoint,
 )
 from service.security import BodySizeLimitMiddleware, SecurityHeadersMiddleware
 from service.store import DuplicateFeedback, Store, make_store
@@ -70,6 +77,46 @@ def round_band(low: float, mid: float, high: float, step: int) -> tuple[int, int
         int(round(mid / step) * step),
         int(math.ceil(high / step) * step),
     )
+
+
+def load_market(path: Path | None) -> Market | None:
+    """The market facts file, or None (the estimate then simply comes without them)."""
+    if path is None:
+        return None
+    try:
+        return Market(json.loads(Path(path).read_text(encoding="utf-8")))
+    except (OSError, ValueError, KeyError):
+        log.exception("could not load market data from %s; continuing without it", path)
+        return None
+
+
+def prediction_extras(
+    model: PricePredictor, market: Market | None, car: CarInput, price: int
+) -> dict:
+    """What moved the price, the year trend and similar listings. Never fails the estimate."""
+    extras: dict = {}
+    try:
+        explained = model.explain(car)
+        effects = sorted(
+            (
+                (field, int(round(value / PRICE_STEP) * PRICE_STEP))
+                for field, value in explained["effects"].items()
+            ),
+            key=lambda item: -abs(item[1]),
+        )
+        extras["factors"] = [Factor(field=f, effect_pkr=v) for f, v in effects if v != 0]
+        extras["typical_price"] = int(round(explained["typical_price"] / PRICE_STEP) * PRICE_STEP)
+    except Exception:  # noqa: BLE001 - an explanation is a nicety, the price is the product
+        log.exception("could not explain a prediction")
+    if market is not None:
+        canonical = model.canonicalize(car)
+        key = f"{canonical.make} {canonical.model_name}"
+        extras["year_trend"] = [
+            YearPoint(**p) for p in market.year_trend(key, canonical.model_year)
+        ]
+        similar = market.similar(key, canonical.model_year)
+        extras["similar"] = SimilarStats(**similar) if similar else None
+    return extras
 
 
 def build_meta(predictor: PricePredictor) -> MetaResponse:
@@ -131,8 +178,10 @@ def create_app(
     store: Store | None = None,
     provider: ModelProvider | None = None,
     limiter: RateLimiter | None = None,
+    market: Market | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
+    market = market if market is not None else load_market(settings.market_path)
     holder = ModelHolder(predictor)
     provider = provider or make_provider(settings)
     store = store or make_store(settings.store, settings.store_dir, settings.database_url)
@@ -170,6 +219,7 @@ def create_app(
         lifespan=lifespan,
     )
     app.state.settings, app.state.holder, app.state.store = settings, holder, store
+    app.state.market = market
 
     limits = settings.rate_limits
     limiter = limiter or RateLimiter(
@@ -196,7 +246,7 @@ def create_app(
             return "predict"
         if method == "POST" and path == "/feedback":
             return "feedback"
-        if method == "GET" and path == "/meta":
+        if method == "GET" and path in ("/meta", "/insights"):
             return "meta"
         if path.startswith("/admin"):
             return "admin"
@@ -267,6 +317,17 @@ def create_app(
     def meta(model: PricePredictor = Depends(require_model)):
         return build_meta(model)
 
+    @app.get("/insights", response_model=InsightsResponse, tags=["public"])
+    def insights(make: str = Query("ALL", max_length=40), city: str = Query("ALL", max_length=40)):
+        if market is None:
+            raise HTTPException(status_code=503, detail="Market data is not available.")
+        view = market.insights(make, city)
+        if view is None:
+            raise HTTPException(status_code=404, detail="Not enough listings for this combination.")
+        return InsightsResponse(
+            **view, period=market.source["period"], listings=market.source["listings"]
+        )
+
     @app.post("/predict", response_model=PredictResponse, tags=["public"])
     def predict(
         body: PredictRequest,
@@ -305,11 +366,13 @@ def create_app(
                 "price_high": result["price_high"],
             },
         )
+        extras = prediction_extras(model, market, car, mid)
         return PredictResponse(
             request_id=request_id,
             predicted_price=mid,
             price_low=low,
             price_high=high,
+            **extras,
             model_version=result["model_version"],
             confidence=confidence_for(low, mid, high),
             warnings=result["warnings"],

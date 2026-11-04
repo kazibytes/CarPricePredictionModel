@@ -12,6 +12,7 @@ from service.ratelimit import Rule
 REPO = Path(__file__).resolve().parents[1]
 MIN_ADMIN_TOKEN_LENGTH = 24
 DEFAULT_MODEL = REPO / "artifacts" / "models" / "v1.0.0" / "model.json.gz"
+DEFAULT_MARKET = REPO / "service" / "data" / "market.json"
 
 
 def _int(env: dict[str, str], name: str, default: int) -> int:
@@ -94,6 +95,8 @@ class Settings:
     trusted_proxy_hops: int = 0
     max_body_bytes: int = 16_384
     feedback_max_age_days: int = 90
+    # aggregated market facts shown with an estimate and on the Insights page (None = off)
+    market_path: Path | None = DEFAULT_MARKET
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> Settings:
@@ -124,4 +127,9 @@ class Settings:
             trusted_proxy_hops=_int(env, "TRUSTED_PROXY_HOPS", 0),
             max_body_bytes=_int(env, "MAX_BODY_BYTES", 16_384),
             feedback_max_age_days=_int(env, "FEEDBACK_MAX_AGE_DAYS", 90),
+            market_path=(
+                Path(env["MARKET_PATH"])
+                if env.get("MARKET_PATH")
+                else (None if "MARKET_PATH" in env else DEFAULT_MARKET)
+            ),
         )

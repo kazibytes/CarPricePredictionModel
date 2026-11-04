@@ -23,6 +23,35 @@ class PredictRequest(CarInput):
 
 from service.confidence import Confidence  # noqa: E402
 
+FactorField = Literal[
+    "model", "year", "mileage", "engine", "transmission", "assembly", "city", "registered", "color"
+]
+
+
+class Factor(BaseModel):
+    field: FactorField
+    effect_pkr: int = Field(
+        description="Rupees this detail adds to (or takes from) the estimate: the estimate with it "
+        "minus the estimate without it. Not additive (the model multiplies factors)."
+    )
+
+
+class YearPoint(BaseModel):
+    year: int
+    median: int = Field(description="Median asking price, PKR")
+    n: int
+
+
+class SimilarStats(BaseModel):
+    n: int = Field(
+        description="Listings of the same model with a model year within a year of this car's"
+    )
+    p25: int
+    p50: int
+    p75: int
+    year_from: int
+    year_to: int
+
 
 class PredictResponse(BaseModel):
     request_id: str = Field(examples=["req_8f3a1c0d2b7e4a65"])
@@ -33,6 +62,20 @@ class PredictResponse(BaseModel):
     price_basis: Literal["asking_price"] = "asking_price"
     model_version: str = Field(examples=["v1.0.0"])
     warnings: list[str] = Field(default_factory=list)
+    factors: list[Factor] = Field(
+        default_factory=list,
+        description="What moved the price, largest effect first. Empty if not worked out.",
+    )
+    typical_price: int | None = Field(
+        default=None, description="The model's starting point: a typical listing, PKR"
+    )
+    year_trend: list[YearPoint] = Field(
+        default_factory=list,
+        description="Median asking price by model year for this model (aggregates only)",
+    )
+    similar: SimilarStats | None = Field(
+        default=None, description="Statistics of similar listings; null when there are too few"
+    )
     confidence: Confidence = Field(
         description="high / medium / low, from how narrow the range is "
         "(service/confidence.py). A label, not a probability."
@@ -97,6 +140,28 @@ class MetaResponse(BaseModel):
     mileage_max_km: int
     engine_capacity_range_cc: tuple[int, int]
     model_info: ModelInfo = Field(default_factory=ModelInfo)
+
+
+class InsightsResponse(BaseModel):
+    """Market facts for the Insights page: aggregates over PakWheels listings."""
+
+    make: str = Field(description="The filter applied, or ALL")
+    city: str = Field(description="The filter applied, or ALL")
+    makes: list[str] = Field(description="Makes that can be filtered on")
+    cities: list[str] = Field(description="Cities that can be filtered on")
+    n: int
+    median_price: int
+    avg_mileage: int
+    automatic_share: float
+    by_year: list[tuple[int, int, int]] = Field(description="[model year, median price, listings]")
+    by_city: list[tuple[str, int, int]] | None = Field(
+        default=None, description="[city, median price, listings]; absent when filtered to one city"
+    )
+    by_make: list[tuple[str, int]] | None = Field(
+        default=None, description="[make, listings]; absent when filtered to one make"
+    )
+    period: str
+    listings: int = Field(description="Listings in the whole data set")
 
 
 class AdminStats(BaseModel):

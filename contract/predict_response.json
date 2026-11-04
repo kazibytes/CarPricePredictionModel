@@ -7,5 +7,62 @@
   "price_basis": "asking_price",
   "model_version": "v1.0.0",
   "warnings": [],
-  "confidence": "high"
+  "confidence": "high",
+  "factors": [
+    {
+      "field": "year",
+      "effect_pkr": 1110000
+    },
+    {
+      "field": "model",
+      "effect_pkr": 950000
+    },
+    {
+      "field": "transmission",
+      "effect_pkr": 680000
+    },
+    {
+      "field": "engine",
+      "effect_pkr": 520000
+    },
+    {
+      "field": "mileage",
+      "effect_pkr": -110000
+    },
+    {
+      "field": "assembly",
+      "effect_pkr": -90000
+    }
+  ],
+  "typical_price": 3014000,
+  "year_trend": [
+    {
+      "year": 2016,
+      "median": 4100000,
+      "n": 210
+    },
+    {
+      "year": 2017,
+      "median": 4300000,
+      "n": 240
+    },
+    {
+      "year": 2018,
+      "median": 4500000,
+      "n": 564
+    },
+    {
+      "year": 2019,
+      "median": 4900000,
+      "n": 330
+    }
+  ],
+  "similar": {
+    "n": 1720,
+    "p25": 4100000,
+    "p50": 4500000,
+    "p75": 4950000,
+    "year_from": 2017,
+    "year_to": 2019
+  }
 }

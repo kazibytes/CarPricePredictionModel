@@ -14,6 +14,7 @@ from service.config import RateLimits, Settings
 from service.schemas import (
     FeedbackRequest,
     FeedbackResponse,
+    InsightsResponse,
     MetaResponse,
     PredictRequest,
     PredictResponse,
@@ -42,6 +43,7 @@ def client(predictor):
         ("feedback_request.json", FeedbackRequest),
         ("feedback_response.json", FeedbackResponse),
         ("meta.json", MetaResponse),
+        ("insights.json", InsightsResponse),
     ],
 )
 def test_fixture_matches_the_pydantic_model_exactly(name, model):
@@ -62,6 +64,11 @@ def test_live_responses_have_exactly_the_fixture_keys(client):
     predicted = client.post("/predict", json=request)
     assert predicted.status_code == 200
     assert set(predicted.json()) == set(fixture("predict_response.json"))
+
+    insights = client.get("/insights", params={"make": "Toyota"})
+    assert insights.status_code == 200
+    # a filtered view has no per-make list: exactly the optional keys may differ
+    assert set(insights.json()) - {"by_make"} == set(fixture("insights.json")) - {"by_make"}
 
     feedback = fixture("feedback_request.json") | {"request_id": predicted.json()["request_id"]}
     stored = client.post("/feedback", json=feedback)

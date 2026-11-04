@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { FeedbackForm } from "../components/FeedbackForm";
 import { RangeBar } from "../components/RangeBar";
+import { ResultDetails } from "../components/ResultDetails";
 import { CONFIDENCE_TEXT, carTitle, summaryLine } from "../lib/car";
 import { getClientId } from "../lib/clientId";
 import { DATA_PERIOD } from "../lib/data";
@@ -91,6 +92,8 @@ export function ResultPage() {
           ))}
         </ul>
       )}
+
+      <ResultDetails result={result} car={car} />
 
       <p className="fine-print">
         This is what comparable cars were <em>listed</em> for on PakWheels ({DATA_PERIOD}), not what they sell

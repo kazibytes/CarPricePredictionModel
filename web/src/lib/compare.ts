@@ -1,5 +1,6 @@
 import { fuelLabel } from "./car";
 import type { CarDetails } from "./car";
+import { formatEffect } from "./factors";
 import { formatLacs, formatPkr, groupDigits } from "./format";
 
 export interface CompareRow {
@@ -34,12 +35,22 @@ export function compareRows(a: CarDetails, b: CarDetails): CompareRow[] {
   ];
 }
 
-/** "Car B is estimated PKR 6,70,000 (6.7 lacs) more than Car A." */
-export function differenceSentence(priceA: number, priceB: number): string {
+/**
+ * "Car B is estimated PKR 6,70,000 (6.7 lacs) more than Car A", plus " — mostly model year (+2.1 lacs)" when the
+ * effects of both cars are known and a detail or two explain most of the gap.
+ */
+export function differenceSentence(
+  priceA: number,
+  priceB: number,
+  drivers: { name: string; delta: number }[] = [],
+): string {
   const diff = priceB - priceA;
   if (diff === 0) return "Both cars have the same estimated price.";
   const more = diff > 0;
   const amount = Math.abs(diff);
   const [higher, lower] = more ? ["B", "A"] : ["A", "B"];
-  return `Car ${higher} is estimated ${formatPkr(amount)} (${formatLacs(amount)}) more than Car ${lower}.`;
+  const base = `Car ${higher} is estimated ${formatPkr(amount)} (${formatLacs(amount)}) more than Car ${lower}`;
+  if (drivers.length === 0) return `${base}.`;
+  const parts = drivers.map((d) => `${d.name} (${formatEffect(Math.abs(d.delta))})`);
+  return `${base} — mostly ${parts.join(" and ")}.`;
 }

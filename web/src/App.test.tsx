@@ -2,17 +2,19 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import feedbackResponse from "../../contract/feedback_response.json";
+import insights from "../../contract/insights.json";
 import meta from "../../contract/meta.json";
 import predictResponse from "../../contract/predict_response.json";
 import validation422 from "../../contract/validation_error_422.json";
 import App from "./App";
 import { ApiError } from "./api";
 import type { Api } from "./api";
-import type { Meta, PredictResponse } from "./types";
+import type { Insights, Meta, PredictResponse } from "./types";
 
 function makeApi(overrides: Partial<Api> = {}): Api {
   return {
     getMeta: vi.fn(async () => meta as unknown as Meta),
+    getInsights: vi.fn(async () => insights as unknown as Insights),
     predict: vi.fn(async () => predictResponse as PredictResponse),
     sendFeedback: vi.fn(async () => feedbackResponse as { feedback_id: string; status: "pending" }),
     ...overrides,
@@ -69,11 +71,12 @@ describe("the home page", () => {
     expect(screen.getAllByText("–")).toHaveLength(3);
   });
 
-  it("lists only the pages that exist: no sign-in and no insights yet", () => {
+  it("lists only the pages that exist: no sign-in", () => {
     renderApp(makeApi(), "#/");
     const nav = screen.getByRole("navigation", { name: "Main" });
     expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual([
       "Estimate",
+      "Insights",
       "Compare",
       "History",
       "About",
@@ -144,7 +147,7 @@ describe("estimating", () => {
     expect(window.location.hash).toBe("#/result");
     expect(screen.getByText(/52\.8 lacs estimated asking price/)).toBeInTheDocument();
     expect(screen.getByText("High confidence")).toHaveClass("confidence-high");
-    expect(screen.getByRole("img")).toHaveAccessibleName(/PKR 48,30,000 to PKR 57,10,000/);
+    expect(screen.getByRole("img", { name: /Typical range PKR 48,30,000 to PKR 57,10,000/ })).toBeInTheDocument();
     expect(screen.getByText(/80% of\s+comparable listings/)).toBeInTheDocument();
     expect(screen.getByText("Engine size not given.")).toBeInTheDocument();
     expect(screen.getByText(/not what they sell\s+for/)).toBeInTheDocument();
@@ -171,8 +174,9 @@ describe("estimating", () => {
     renderApp(makeApi());
     await fillAndEstimate();
     await onResult();
-    expect(screen.getByText(/Toyota Corolla Altis Grande 1\.8/)).toBeInTheDocument();
-    expect(screen.getByText(/2018 · 65,000 km · Lahore · Automatic · White · Local/)).toBeInTheDocument();
+    const line = document.querySelector(".car-line") as HTMLElement;
+    expect(line).toHaveTextContent("Toyota Corolla Altis Grande 1.8");
+    expect(line).toHaveTextContent("2018 · 65,000 km · Lahore · Automatic · White · Local");
   });
 
   it("shows how long the answer took, the model and what it learned from", async () => {
@@ -590,5 +594,167 @@ describe("against a server that predates the redesign", () => {
     expect(await screen.findByRole("heading", { name: "Toyota Corolla Altis Grande 1.8" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Compare" }));
     expect(within(screen.getByRole("region", { name: "Car A" })).getByText(/52\.8 lacs$/)).toBeInTheDocument();
+  });
+});
+
+describe("what moved the price, the year trend and similar listings", () => {
+  async function estimatedPage(api: Api = makeApi()) {
+    renderApp(api);
+    await fillAndEstimate();
+    await onResult();
+  }
+
+  it("lists the details that moved the price, biggest first, with signed effects in lacs", async () => {
+    await estimatedPage();
+    const section = screen.getByRole("heading", { name: "What moved the price" }).closest("section") as HTMLElement;
+    const rows = within(section).getAllByRole("listitem");
+    expect(rows.map((r) => r.querySelector(".factor-label")?.textContent)).toEqual([
+      "Model year 2018",
+      "Toyota Corolla Altis Grande 1.8",
+      "Automatic transmission",
+      "Engine 1,800 cc",
+      "Mileage 65,000 km",
+      "Local assembly",
+    ]);
+    expect(within(rows[0] as HTMLElement).getByText("+11.1 lacs")).toHaveClass("up");
+    expect(within(rows[4] as HTMLElement).getByText("−1.1 lacs")).toHaveClass("down");
+    expect(section).toHaveTextContent("do not add up");
+    expect(section).toHaveTextContent("A typical listing in the data is PKR 30,14,000.");
+  });
+
+  it("shows the median price by model year for this model, with the car's own year highlighted", async () => {
+    await estimatedPage();
+    const heading = screen.getByRole("heading", { name: "Price by model year · Toyota Corolla" });
+    const section = heading.closest("section") as HTMLElement;
+    expect(within(section).getAllByRole("img")).toHaveLength(4);
+    expect(within(section).getByRole("img", { name: /2018: median PKR 45,00,000 \(45 lacs\), 564 listings/ })).toHaveClass(
+      "teal",
+    );
+    expect(within(section).getByRole("img", { name: /2017/ })).not.toHaveClass("teal");
+    expect(section).toHaveTextContent("September–October 2026");
+  });
+
+  it("gives statistics of similar listings and places the estimate against them", async () => {
+    await estimatedPage();
+    const section = screen.getByRole("heading", { name: "Similar listings in the data" }).closest("section") as HTMLElement;
+    expect(section).toHaveTextContent("1,720 listings of the Toyota Corolla with a model year from 2017 to 2019");
+    expect(within(section).getByText("41 lacs to 49.5 lacs")).toBeInTheDocument();
+    expect(within(section).getByText("45 lacs")).toBeInTheDocument();
+    expect(within(section).getByText("17% above the median")).toBeInTheDocument();
+  });
+
+  it("leaves out whatever the server did not send, rather than showing empty boxes", async () => {
+    const thin = { ...predictResponse, factors: [], year_trend: [], similar: null, typical_price: null };
+    await estimatedPage(makeApi({ predict: vi.fn(async () => thin as unknown as PredictResponse) }));
+    expect(screen.queryByRole("heading", { name: "What moved the price" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /Price by model year/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Similar listings in the data" })).not.toBeInTheDocument();
+  });
+
+  it("needs at least two years before it draws a trend", async () => {
+    const one = { ...predictResponse, year_trend: [{ year: 2018, median: 4_500_000, n: 564 }] };
+    await estimatedPage(makeApi({ predict: vi.fn(async () => one as unknown as PredictResponse) }));
+    expect(screen.queryByRole("heading", { name: /Price by model year/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "What moved the price" })).toBeInTheDocument();
+  });
+});
+
+describe("comparing with the reasons", () => {
+  it("explains most of the gap in words when both estimates carry their effects", async () => {
+    const cheaper = { ...predictResponse, request_id: "req_aaaaaaaaaaaaaaaa", predicted_price: 4_000_000 };
+    const dearer = {
+      ...predictResponse,
+      request_id: "req_bbbbbbbbbbbbbbbb",
+      predicted_price: 6_000_000,
+      factors: [
+        { field: "year", effect_pkr: 1_310_000 },
+        { field: "model", effect_pkr: 1_350_000 },
+        { field: "engine", effect_pkr: 700_000 },
+        { field: "transmission", effect_pkr: 680_000 },
+        { field: "mileage", effect_pkr: -110_000 },
+        { field: "assembly", effect_pkr: -90_000 },
+      ],
+    };
+    const predict = vi.fn().mockResolvedValueOnce(cheaper).mockResolvedValueOnce(dearer);
+    renderApp(makeApi({ predict }));
+    await fillAndEstimate();
+    await screen.findByRole("heading", { name: /PKR 40,00,000/ });
+    await user.click(screen.getByRole("button", { name: "Compare" }));
+    await user.click(within(screen.getByRole("region", { name: "Car B" })).getByRole("button", { name: "Estimate a car" }));
+    await user.click(await screen.findByRole("button", { name: "Estimate price" }));
+
+    const summary = await screen.findByRole("status");
+    expect(summary).toHaveTextContent(
+      "Car B is estimated PKR 20,00,000 (20 lacs) more than Car A — mostly model (+4 lacs) and model year (+2 lacs).",
+    );
+  });
+});
+
+describe("market insights", () => {
+  it("shows the market at a glance with real numbers from the server", async () => {
+    renderApp(makeApi(), "#/insights");
+    expect(await screen.findByRole("heading", { name: "Market insights" })).toBeInTheDocument();
+    expect(await screen.findByText("48.5 lacs")).toBeInTheDocument();
+    expect(screen.getByText("98,700 km")).toBeInTheDocument();
+    expect(screen.getByText("62%")).toBeInTheDocument();
+    expect(screen.getByText(/Asking prices across 19,389 listings/)).toBeInTheDocument();
+    const cities = screen.getByRole("list", { name: "Median asking price by city" });
+    expect(within(cities).getAllByRole("listitem").map((li) => li.querySelector(".bar-label")?.textContent)).toEqual([
+      "Islamabad",
+      "Lahore",
+      "Karachi",
+    ]);
+    expect(screen.getByText(/September–October 2026: 68,900 listings in all/)).toBeInTheDocument();
+  });
+
+  it("refetches with the filter the user picks", async () => {
+    const api = makeApi();
+    renderApp(api, "#/insights");
+    await screen.findByText("48.5 lacs");
+    expect(api.getInsights).toHaveBeenLastCalledWith({ make: undefined, city: undefined });
+
+    await user.click(screen.getByRole("button", { name: "Suzuki" }));
+    await waitFor(() => expect(api.getInsights).toHaveBeenLastCalledWith({ make: "Suzuki", city: undefined }));
+    expect(screen.getByRole("button", { name: "Suzuki" })).toHaveAttribute("aria-pressed", "true");
+
+    await user.selectOptions(screen.getByLabelText("City"), "Karachi");
+    await waitFor(() => expect(api.getInsights).toHaveBeenLastCalledWith({ make: "Suzuki", city: "Karachi" }));
+
+    await user.click(screen.getByRole("button", { name: "All makes" }));
+    await waitFor(() => expect(api.getInsights).toHaveBeenLastCalledWith({ make: undefined, city: "Karachi" }));
+  });
+
+  it("says plainly when a combination has too few listings, and recovers", async () => {
+    const getInsights = vi
+      .fn()
+      .mockResolvedValueOnce(insights)
+      .mockRejectedValueOnce(new ApiError("not_found", "Not enough listings for this combination.", 404))
+      .mockResolvedValue(insights);
+    renderApp(makeApi({ getInsights }), "#/insights");
+    await screen.findByText("48.5 lacs");
+    await user.click(screen.getByRole("button", { name: "Honda" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/not enough listings for this combination/);
+    await user.click(screen.getByRole("button", { name: "All makes" }));
+    expect(await screen.findByText("48.5 lacs")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows a failure to load and keeps the filters usable", async () => {
+    const getInsights = vi.fn().mockRejectedValue(new ApiError("network", "Could not reach the server."));
+    renderApp(makeApi({ getInsights }), "#/insights");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not reach the server.");
+    expect(screen.getByRole("button", { name: "All makes" })).toBeEnabled();
+  });
+
+  it("leaves out the make shares when the view is already one make", async () => {
+    renderApp(makeApi(), "#/insights");
+    await screen.findByText("48.5 lacs");
+    expect(screen.queryByRole("heading", { name: "Listings by make" })).not.toBeInTheDocument(); // the fixture is a Toyota view
+  });
+
+  it("is reachable from the navigation", async () => {
+    renderApp(makeApi(), "#/");
+    await user.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Insights" }));
+    expect(await screen.findByRole("heading", { name: "Market insights" })).toBeInTheDocument();
   });
 });

@@ -195,7 +195,7 @@ Design change vs the original sketch: **new listings** (same label meaning) are 
 - [x] Web: new look and structure (Home, Estimate, Result, Compare, History, About), South Asian price grouping, bundled fonts, hash routes.
 - [x] API: estimates carry a High/Medium/Low `confidence` label (`service/confidence.py`); `/meta` carries `model_info` (listings, typical error) so no number on the site is invented.
 - [x] History kept in the browser instead of accounts (decision: no accounts yet); similar listings as statistics, not scraped rows (decision).
-- [ ] API + web: "What moved the price", price by model year, similar-listing statistics, market insights (new endpoints; `docs/web.md` table).
+- [x] API + web: "What moved the price" (`factors`), price by model year (`year_trend`), similar-listing statistics (`similar`), market insights (`GET /insights`, `service/data/market.json`). Contract fixtures updated; older clients ignore the new fields.
 - [ ] Accounts / Sign in (Supabase Auth) and history across devices: a project of its own with privacy review.
 - [ ] Android: apply the handoff's Android screens (`docs/android.md`); the API additions are already compatible (unknown fields are ignored).
 

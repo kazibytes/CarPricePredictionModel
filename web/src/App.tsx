@@ -6,6 +6,7 @@ import { AboutPage } from "./pages/AboutPage";
 import { ComparePage } from "./pages/ComparePage";
 import { EstimatePage } from "./pages/EstimatePage";
 import { HistoryPage } from "./pages/HistoryPage";
+import { InsightsPage } from "./pages/InsightsPage";
 import { HomePage } from "./pages/HomePage";
 import { ResultPage } from "./pages/ResultPage";
 import { TITLES, useRoute } from "./router";
@@ -18,6 +19,8 @@ function Page({ route }: { route: Route }) {
       return <EstimatePage />;
     case "/result":
       return <ResultPage />;
+    case "/insights":
+      return <InsightsPage />;
     case "/compare":
       return <ComparePage />;
     case "/history":

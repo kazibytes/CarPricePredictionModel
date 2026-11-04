@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
  * A tiny hash router: "#/estimate" and so on. Hash routes need no server rewrites (the site is static
  * files on Vercel), survive a reload, and keep the browser's back button working.
  */
-export const ROUTES = ["/", "/estimate", "/result", "/compare", "/history", "/about"] as const;
+export const ROUTES = ["/", "/estimate", "/result", "/insights", "/compare", "/history", "/about"] as const;
 export type Route = (typeof ROUTES)[number];
 
 export function parseHash(hash: string): Route {
@@ -31,6 +31,7 @@ export const TITLES: Record<Route, string> = {
   "/": "AskWheels: the fair asking price for any used car in Pakistan",
   "/estimate": "Estimate a price · AskWheels",
   "/result": "Your estimate · AskWheels",
+  "/insights": "Market insights · AskWheels",
   "/compare": "Compare · AskWheels",
   "/history": "History · AskWheels",
   "/about": "How the estimate works · AskWheels",

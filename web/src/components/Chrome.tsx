@@ -4,6 +4,7 @@ import type { Route } from "../router";
 
 const LINKS: { route: Route; label: string }[] = [
   { route: "/estimate", label: "Estimate" },
+  { route: "/insights", label: "Insights" },
   { route: "/compare", label: "Compare" },
   { route: "/history", label: "History" },
   { route: "/about", label: "About" },

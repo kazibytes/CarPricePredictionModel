@@ -1,6 +1,7 @@
 import type {
   FeedbackRequest,
   FeedbackResponse,
+  Insights,
   Meta,
   PredictRequest,
   PredictResponse,
@@ -113,6 +114,13 @@ export function createApi(baseUrl: string = import.meta.env.VITE_API_URL ?? "", 
 
   return {
     getMeta: () => request<Meta>("GET", "/meta"),
+    getInsights: (filters: { make?: string; city?: string } = {}) => {
+      const query = new URLSearchParams();
+      if (filters.make) query.set("make", filters.make);
+      if (filters.city) query.set("city", filters.city);
+      const text = query.toString();
+      return request<Insights>("GET", `/insights${text ? `?${text}` : ""}`);
+    },
     predict: (body: PredictRequest) => request<PredictResponse>("POST", "/predict", body),
     sendFeedback: (body: FeedbackRequest) => request<FeedbackResponse>("POST", "/feedback", body),
   };

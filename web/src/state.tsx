@@ -12,7 +12,7 @@ import type { FormState } from "./lib/form";
 import { addToHistory, loadHistory, storeHistory } from "./lib/history";
 import type { SavedEstimate } from "./lib/history";
 import { navigate } from "./router";
-import type { PredictResponse } from "./types";
+import type { Factor, PredictResponse } from "./types";
 
 /** An estimate made during this visit. */
 export interface Entry {
@@ -31,6 +31,7 @@ export interface CompareItem {
   low: number;
   high: number;
   confidence?: SavedEstimate["confidence"];
+  factors?: Factor[];
 }
 
 export type Slot = "a" | "b";
@@ -45,6 +46,7 @@ export function toCompareItem(source: Entry | SavedEstimate): CompareItem {
       low: result.price_low,
       high: result.price_high,
       confidence: result.confidence,
+      factors: result.factors,
     };
   }
   return {
@@ -54,6 +56,7 @@ export function toCompareItem(source: Entry | SavedEstimate): CompareItem {
     low: source.low,
     high: source.high,
     confidence: source.confidence,
+    factors: source.factors,
   };
 }
 
@@ -148,6 +151,7 @@ export function AppProvider({ api, children }: { api: Api; children: ReactNode }
         low: entry.result.price_low,
         high: entry.result.price_high,
         confidence: entry.result.confidence,
+        factors: entry.result.factors,
         modelVersion: entry.result.model_version,
       });
       storeHistory(next);

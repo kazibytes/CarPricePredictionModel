@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import feedbackRequest from "../../contract/feedback_request.json";
 import feedbackResponse from "../../contract/feedback_response.json";
+import insights from "../../contract/insights.json";
 import meta from "../../contract/meta.json";
 import predictRequest from "../../contract/predict_request.json";
 import predictResponse from "../../contract/predict_response.json";
@@ -124,5 +125,27 @@ describe("api client", () => {
       .getMeta()
       .catch((e: unknown) => e);
     expect((error as ApiError).kind).toBe("network");
+  });
+
+  it("asks for market insights with only the filters that are set", async () => {
+    const fetchImpl = respond(200, insights);
+    const api = createApi("https://api.example.com", fetchImpl);
+    await expect(api.getInsights()).resolves.toEqual(insights);
+    await api.getInsights({ make: "Toyota", city: "Lahore" });
+    await api.getInsights({ make: "Suzuki Wagon R" });
+    const urls = vi.mocked(fetchImpl).mock.calls.map(([url]) => url);
+    expect(urls).toEqual([
+      "https://api.example.com/insights",
+      "https://api.example.com/insights?make=Toyota&city=Lahore",
+      "https://api.example.com/insights?make=Suzuki+Wagon+R",
+    ]);
+  });
+
+  it("turns a combination with too few listings into a not-found error with the server's words", async () => {
+    const api = createApi("", respond(404, { detail: "Not enough listings for this combination." }));
+    await expect(api.getInsights({ make: "Honda" })).rejects.toMatchObject({
+      kind: "not_found",
+      message: "Not enough listings for this combination.",
+    });
   });
 });

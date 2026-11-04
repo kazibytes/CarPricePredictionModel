@@ -60,6 +60,38 @@ export interface PredictRequest {
   client_id?: string;
 }
 
+export type FactorField =
+  | "model"
+  | "year"
+  | "mileage"
+  | "engine"
+  | "transmission"
+  | "assembly"
+  | "city"
+  | "registered"
+  | "color";
+
+/** What one detail did to the estimate, in rupees: the estimate with it minus the estimate without it. */
+export interface Factor {
+  field: FactorField;
+  effect_pkr: number;
+}
+
+export interface YearPoint {
+  year: number;
+  median: number;
+  n: number;
+}
+
+export interface SimilarStats {
+  n: number;
+  p25: number;
+  p50: number;
+  p75: number;
+  year_from: number;
+  year_to: number;
+}
+
 export interface PredictResponse {
   request_id: string;
   predicted_price: number;
@@ -71,6 +103,34 @@ export interface PredictResponse {
   warnings: string[];
   /** absent when the server is older than the redesign: the page then shows no label */
   confidence?: Confidence;
+  /** What moved the price, largest effect first. Absent or empty when the server could not say. */
+  factors?: Factor[];
+  /** the model's starting point: a typical listing */
+  typical_price?: number | null;
+  /** median asking price by model year for this model; absent or empty when the data is thin */
+  year_trend?: YearPoint[];
+  /** statistics of similar listings; null when there are too few */
+  similar?: SimilarStats | null;
+}
+
+/** Market facts for the Insights page. Prices are medians in PKR. */
+export interface Insights {
+  make: string;
+  city: string;
+  makes: string[];
+  cities: string[];
+  n: number;
+  median_price: number;
+  avg_mileage: number;
+  automatic_share: number;
+  /** [model year, median price, listings] */
+  by_year: [number, number, number][];
+  /** [city, median price, listings]; null when filtered to one city */
+  by_city: [string, number, number][] | null;
+  /** [make, listings]; null when filtered to one make */
+  by_make: [string, number][] | null;
+  period: string;
+  listings: number;
 }
 
 export interface FeedbackRequest {

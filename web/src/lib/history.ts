@@ -1,5 +1,5 @@
 import type { CarDetails } from "./car";
-import type { Confidence } from "../types";
+import type { Confidence, Factor } from "../types";
 
 /** One estimate the user chose to keep. Stored in this browser only: there are no accounts. */
 export interface SavedEstimate {
@@ -11,6 +11,8 @@ export interface SavedEstimate {
   low: number;
   high: number;
   confidence?: Confidence;
+  /** what moved the price, so a saved estimate can still be compared in words */
+  factors?: Factor[];
   modelVersion: string;
 }
 

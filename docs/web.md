@@ -31,8 +31,19 @@ thin dividers instead of cards. One light theme (the handoff has no dark one).
 | `#/history` | Estimates saved **in this browser** (`localStorage`, at most 50): search, sort, compare, remove, clear. There are no accounts. |
 | `#/about` | How it works, the model facts from `/meta`, how to read the confidence label, the privacy statement. |
 
-Not built yet (in the handoff): **Insights**, **Sign in**, and on the result page "What moved the price", "Price by model year" and
-"Similar listings". They need new API data or accounts; see "What the handoff asks for that does not exist yet" below.
+| `#/insights` | Market at a glance from `GET /insights`: filter by make and city; median price, average mileage, automatic share, median price by city, median price by model year, listings by make. Combinations with too few listings say so instead of showing a number. |
+
+The result page also shows, when the server sends them: **What moved the price** (`factors`: the effect of each detail in PKR, "estimate with minus
+estimate without", so the lines do not add up), **Price by model year** (`year_trend`) and **Similar listings** (`similar`: statistics of the same model
+within one model year, never individual listings). An older server without these fields simply gets a page without those sections.
+
+Not built (in the handoff): **Sign in**. See "What the handoff asks for that does not exist yet" below.
+
+## Market data
+`service/data/market.json` holds aggregates only (medians and quartiles by model and year, a make × city cube; cells under 30 listings are dropped,
+prices rounded to PKR 1,000), made by `python training/make_market.py` from the training data and committed with the service. Regenerate it
+whenever the data or model is refreshed; `tests/test_market.py` checks its period matches `DATA_PERIOD` in `web/src/lib/data.ts`. `MARKET_PATH` overrides the
+file; set it empty to run without market data (estimates still work, the extra sections are just absent).
 
 ## Confidence label
 The design shows "91% confidence". The model gives an 80% price range, not a per-car probability, so the label is derived
@@ -47,10 +58,10 @@ An older server that does not send the label simply gets a page without it.
 | "Total inference time / results evaluated / operations performed" | Home and About show real numbers instead: listings learned from, typical error, share within 10%; the result shows the measured answer time | done |
 | "91% confidence" | see above | done (label) |
 | Sign in, History across devices | accounts (Supabase Auth), new privacy and retention rules | not built: History is per browser |
-| What moved the price | per-input contributions from the model (LightGBM `pred_contrib`, grouped into the form's fields) and an API field | not built |
-| Price by model year | a median-price-by-year series per model in the API | not built |
-| Similar listings | statistics of comparable listings (not individual scraped rows, by decision) | not built |
-| Market insights | aggregated medians by city, year and make from the training data, served as static JSON | not built |
+| What moved the price | per-input contributions from the model (LightGBM `pred_contrib`, grouped into the form's fields) and an API field | done (`factors`) |
+| Price by model year | a median-price-by-year series per model in the API | done (`year_trend`) |
+| Similar listings | statistics of comparable listings (not individual scraped rows, by decision) | done (`similar`) |
+| Market insights | aggregated medians by city, year and make from the training data, served as static JSON | done (`/insights`) |
 | Variant | the handoff's form has no variant field; it is kept (optional) because it makes the estimate noticeably better | deviation |
 
 ## Accessibility

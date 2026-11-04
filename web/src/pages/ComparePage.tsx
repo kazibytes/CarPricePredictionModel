@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { CONFIDENCE_TEXT, carTitle } from "../lib/car";
 import { compareRows, differenceSentence } from "../lib/compare";
+import { topDrivers } from "../lib/factors";
 import { formatLacs, formatPkr } from "../lib/format";
 import { toCompareItem, useApp } from "../state";
 import type { CompareItem, Slot } from "../state";
@@ -88,7 +89,7 @@ export function ComparePage() {
       {a && b && (
         <>
           <p className="summary" role="status">
-            {differenceSentence(a.price, b.price)}
+            {differenceSentence(a.price, b.price, topDrivers(a.factors, b.factors, b.price - a.price))}
           </p>
           <table className="spec">
             <thead className="visually-hidden">

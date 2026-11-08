@@ -55,7 +55,7 @@ pythonpath = ["src", "."]
 [tool.ruff]
 line-length = 100
 src = ["src", "service", "training", "tests"]
-extend-exclude = ["model", "visualizations", "project_config", "api/main.py", "api/api_endpoints.py"]
+extend-exclude = ["model", "visualizations", "project_config"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]

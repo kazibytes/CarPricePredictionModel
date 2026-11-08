@@ -86,5 +86,4 @@ feedback on an estimate another client made; `410` for feedback on an estimate o
 `/admin/stats` now includes `rate_limited` counts. `/health` is never limited.
 
 ## Not yet in place (later phases)
-A bot challenge on the feedback form. The legacy `api/` folder (PyCharm scratch files and the old classifier contract that asked
-users for the price) is superseded by `service/` and can be deleted.
+A bot challenge on the feedback form.
